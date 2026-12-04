@@ -3,18 +3,81 @@
 NEXORA is an event-driven blockchain protocol that coordinates economic
 commitments between open-source projects when upstream dependency events occur.
 
-> **Status: Phase 5 — blockchain integration.** The PostgreSQL data model,
-> authenticated REST API, core business logic, the web client with MetaMask
-> sign-in, and the Solidity contracts (`CommitmentRegistry`, `EscrowManager`,
-> `MockERC20`) are implemented and tested. The backend reads contract events
-> from final blocks, confirms deposits and releases, verifies GitHub events
-> before its oracle triggers on-chain, and relays chain reactions and
-> signature-checked releases; the app connects a wallet to register, fund,
-> approve (EIP-712) and release. All of this is verified end to end against a
-> **local Hardhat chain only**: nothing is deployed to Polygon Amoy and no Amoy
-> transaction has been verified yet. On-chain features are off unless
-> `BLOCKCHAIN_ENABLED=true` (see
-> [docs/blockchain-integration.md](docs/blockchain-integration.md)).
+## The problem
+
+Modern software is built on chains of open-source dependencies. When an
+upstream project ships a breaking change, discloses a vulnerability or is
+abandoned, every downstream project must migrate, usually unpaid and with no
+agreement about who funds the work, who checks it, or how fast it must happen.
+The cost lands on volunteer maintainers, migrations stall, and vulnerable
+versions stay in production.
+
+## How NEXORA solves it
+
+| Need | What NEXORA does |
+| --- | --- |
+| Agree on funding **before** an incident | Sponsors write **WHEN / IF / THEN commitments**: *when* an upstream event of a given type and severity happens, *if* the dependency and conditions hold, *then* fund the downstream migration |
+| Know who is exposed | A **dependency graph** and an explainable **Risk Radar** (five weighted factors with evidence) |
+| Plan for incidents | A read-only **What-If Simulator** shows which projects and commitments an incident would hit, including chain reactions, and the funding gaps |
+| Trust the trigger | Events are **verified against GitHub** (published release, advisory, archived repo) before the on-chain oracle triggers anything |
+| Pay only for verified work | Downstream maintainers submit the migration PR as evidence; independent upstream maintainers approve with **EIP-712 signatures** checked on-chain |
+| Pay fairly for long migrations | **Milestone escrow**: a reward split into 1–10 milestones, each with its own allocation, deadline and approval threshold, paid or refunded independently |
+| Keep funds safe | ERC-20 **escrow contracts**: nobody, including NEXORA, can move funds without the approvers' signatures; unearned allocations return to the sponsor after the deadline |
+| Propagate fixes | **Chain reactions**: a completed migration (or milestone) can automatically trigger the next commitment downstream |
+
+## Status
+
+**Phase 7 — milestone-based escrow (contracts v2).** Everything above is
+implemented and tested end to end against a **local Hardhat chain**:
+PostgreSQL data model, REST API, web client with MetaMask sign-in, Solidity
+contracts, the chain listener (final blocks only, idempotent), the GitHub
+verifying oracle and the relayer. **Not yet deployed to Polygon Amoy**; no
+Amoy transaction has been verified (see
+[docs/amoy-deployment.md](docs/amoy-deployment.md)). On-chain features are off
+unless `BLOCKCHAIN_ENABLED=true` (see
+[docs/blockchain-integration.md](docs/blockchain-integration.md)).
+
+## Quick start for reviewers
+
+```bash
+npm install && npm run install:all && npm run env:init
+npm run db:deploy      # needs DATABASE_URL and JWT_SECRET in backend/.env
+npm run dev            # http://localhost:5173
+```
+
+Sign in with MetaMask (a signature only, no gas), register two projects, add
+a dependency, create a commitment in **Commitment Studio**, then explore the
+**Dependency graph**, **Risk Radar** and **What-If Simulator**.
+
+## Accessibility
+
+The web client targets **WCAG 2.1 AA**:
+
+- Automated audit of every screen with axe-core (`npm --prefix frontend run
+  e2e:a11y`): **0 violations** on all 16 screens (sign-in, dashboard, projects,
+  graph, commitments, studio, risk, simulator, events, migrations, reviews,
+  executions, notifications, dialogs, 404).
+- Keyboard: "Skip to main content" link on the first Tab, visible focus on
+  every control, dialogs trap and restore focus, all actions reachable
+  without a mouse.
+- Semantics: one `main` landmark and an `h1` per screen, labelled form
+  fields with inline error messages tied by `aria-describedby`, status and
+  transaction messages in `role="status"` / `role="alert"` live regions,
+  `aria-label`s on icon-only buttons and graph controls, `lang="en"`.
+- Colour: text tokens meet 4.5:1 contrast on every surface; status is never
+  shown by colour alone (always an icon or label); every edge of the
+  dependency graph is also listed as text on each project's page.
+
+## Testing
+
+| Suite | Count | Runs against |
+| --- | --- | --- |
+| Contracts (`blockchain/`) | 80 | Hardhat network: security negatives, replay, reentrancy, milestone accounting invariant |
+| Backend unit | 47 | — |
+| Backend e2e | 77 | Real PostgreSQL and real Hardhat nodes (no mocked chain) |
+| Frontend unit/component | 55 | jsdom |
+| Browser workflows (Playwright) | 12 + 18 steps | The real app; the on-chain flow on a local Hardhat chain |
+| Accessibility (axe-core) | 16 screens | The real app |
 
 ## Stack
 

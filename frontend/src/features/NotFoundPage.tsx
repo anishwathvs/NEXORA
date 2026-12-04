@@ -1,12 +1,17 @@
-import { ButtonLink, EmptyState } from '../components/ui'
+import { ButtonLink, EmptyState, PageHeader } from '../components/ui'
+import { useDocumentTitle } from '../lib/hooks'
 
 export function NotFoundPage() {
+  useDocumentTitle('Page not found')
   return (
-    <EmptyState
-      icon="search"
-      title="Page not found"
-      description="This address does not match any NEXORA screen."
-      action={<ButtonLink to="/">Go to dashboard</ButtonLink>}
-    />
+    <>
+      <PageHeader title="Page not found" />
+      <EmptyState
+        icon="search"
+        title="Nothing at this address"
+        description="This address does not match any NEXORA screen."
+        action={<ButtonLink to="/">Go to dashboard</ButtonLink>}
+      />
+    </>
   )
 }

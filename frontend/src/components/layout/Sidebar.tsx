@@ -28,7 +28,7 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
         <nav aria-label="Primary" className="flex-1 overflow-y-auto px-3 pb-6">
           {navSections.map((section) => (
             <div key={section.title} className="mt-5 first:mt-2">
-              <p className="px-3 pb-1.5 text-[11px] font-semibold tracking-wider text-white/45 uppercase">{section.title}</p>
+              <p className="px-3 pb-1.5 text-[11px] font-semibold tracking-wider text-white/70 uppercase">{section.title}</p>
               <ul className="space-y-0.5">
                 {section.items.map((item) => (
                   <li key={item.to}>

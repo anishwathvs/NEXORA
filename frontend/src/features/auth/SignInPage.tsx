@@ -17,7 +17,10 @@ export function SignInPage() {
   const busy = step !== 'idle'
 
   return (
-    <div className="grid min-h-dvh lg:grid-cols-[1.1fr_1fr]">
+    <main id="main" className="grid min-h-dvh lg:grid-cols-[1.1fr_1fr]">
+      <a href="#sign-in" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-surface focus:px-3 focus:py-2 focus:text-ink">
+        Skip to main content
+      </a>
       <section className="relative hidden flex-col justify-between overflow-hidden bg-navy p-12 text-white lg:flex">
         <Logo inverted />
         <div className="relative max-w-lg">
@@ -40,10 +43,10 @@ export function SignInPage() {
             ))}
           </ul>
         </div>
-        <p className="text-xs text-white/45">Signing in proves wallet ownership only. It never sends a transaction or costs gas.</p>
+        <p className="text-xs text-white/70">Signing in proves wallet ownership only. It never sends a transaction or costs gas.</p>
       </section>
 
-      <section className="flex items-center justify-center bg-surface px-6 py-12">
+      <section id="sign-in" tabIndex={-1} aria-label="Sign in" className="flex items-center justify-center bg-surface px-6 py-12 focus:outline-none">
         <div className="w-full max-w-sm">
           <div className="lg:hidden">
             <Logo />
@@ -84,6 +87,6 @@ export function SignInPage() {
           </ol>
         </div>
       </section>
-    </div>
+    </main>
   )
 }

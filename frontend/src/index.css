@@ -35,7 +35,7 @@
   --color-ink: #142b4f;
   --color-ink-body: #334155;
   --color-ink-muted: #5b6b82;
-  --color-ink-subtle: #8593a7;
+  --color-ink-subtle: #5f6e85; /* ≥ 4.5:1 on every surface (WCAG AA) */
 
   /* Status (reserved for meaning; always paired with an icon or label) */
   --color-success-50: #ecfdf3;

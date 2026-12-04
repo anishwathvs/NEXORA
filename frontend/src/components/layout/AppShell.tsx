@@ -8,7 +8,7 @@ export function AppShell() {
   return (
     <div className="min-h-dvh">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-surface focus:px-3 focus:py-2">
-        Skip to content
+        Skip to main content
       </a>
       <Sidebar open={navOpen} onClose={() => setNavOpen(false)} />
       <div className="lg:pl-64">
