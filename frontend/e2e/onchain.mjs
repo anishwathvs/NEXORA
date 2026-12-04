@@ -216,6 +216,7 @@ async function api(page, method, url, body) {
 
 // ─── Run ────────────────────────────────────────────────────────────────────
 let browser
+let closeContext = async () => {}
 let miner
 let github
 try {
@@ -283,8 +284,14 @@ try {
   await waitFor(BASE_URL, undefined, 'Vite')
 
   // ── Injected wallet ──
-  browser = await chromium.launch()
-  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 1 })
+  // Optional: E2E_VIDEO_DIR records a video; E2E_SLOWMO (ms) slows actions down to watch.
+  browser = await chromium.launch({ slowMo: Number(process.env.E2E_SLOWMO ?? 0) })
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    deviceScaleFactor: 1,
+    ...(process.env.E2E_VIDEO_DIR ? { recordVideo: { dir: process.env.E2E_VIDEO_DIR, size: { width: 1440, height: 900 } } } : {}),
+  })
+  closeContext = () => context.close()
   const walletState = { chainId: 1 } // starts on the wrong network
   const sent = []
   await context.exposeFunction('__wallet', async (method, params) => {
@@ -560,6 +567,7 @@ try {
   for (const c of children) if (c.name === 'backend') log(`--- backend output (tail) ---\n${c.output().slice(-4000)}`)
 } finally {
   clearInterval(miner)
+  await closeContext().catch(() => {})
   await browser?.close()
   github?.close()
   provider.destroy()
