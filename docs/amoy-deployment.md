@@ -20,7 +20,7 @@ issues, commits or screenshots.
 | | relayer | Backend key with **no** role (`RELAYER_PRIVATE_KEY`): submits `triggerByParent` and signed releases |
 | | faucet | Owns the test token and mints it for the in-app faucet (`FAUCET_PRIVATE_KEY`) |
 | | 2 user wallets | "Account 1" (sponsor / upstream maintainer) and "Account 2" (downstream maintainer) in MetaMask |
-| Amoy POL | Gas | <https://faucet.polygon.technology>: about 0.2 POL for the deployer, 0.05 for each of the others |
+| Amoy POL | Gas | About 1 POL for the deployer (the dry run prints the estimated cost: ~8.2M gas), 0.05–0.1 for each of the others |
 | Amoy RPC URL | Reads and sends | The public `https://rpc-amoy.polygon.technology`, or an Alchemy/Infura Amoy URL. A URL containing an API key is a secret |
 | Three public GitHub repositories you control | Each project needs its own repository; release and PR evidence is checked against it | `demo-lib` (upstream, with **published** releases `v1.0.0` and `v2.0.0`), `demo-app` (downstream, with one PR), `demo-consumer` (depends on `demo-app`, for the chain reaction) |
 | `GITHUB_TOKEN` (optional) | Raises the GitHub API rate limit for verification | Fine-grained token with read-only access to public repositories |

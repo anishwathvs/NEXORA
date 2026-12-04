@@ -131,10 +131,34 @@ try {
   // the admin, which can rebind contracts and grant roles.
   if (target.live && eventOracle === admin) fail('NEXORA_EVENT_ORACLE must be a separate account from the admin on public networks.');
   if (target.live && relayer && relayer === admin) fail('NEXORA_RELAYER must be a separate account from the admin on public networks.');
-  for (const [label, who] of [['event oracle', eventOracle], ['relayer', relayer]] as const) {
+  for (const [label, who] of [['event oracle', eventOracle], ['relayer', relayer], ['test-token owner (faucet)', tokenOwner]] as const) {
     if (who && (await ethers.provider.getBalance(who)) === 0n) {
       if (target.live) fail(`The ${label} (${who}) has no ${gasSymbol} for gas; fund it before deploying.`);
     }
+  }
+
+  // Estimated cost of every transaction the deployment sends, at the RPC's
+  // current fee level, plus a 30% margin for fee movement.
+  const feeData = await ethers.provider.getFeeData();
+  const feePerGas = feeData.maxFeePerGas ?? feeData.gasPrice ?? 0n;
+  const estimateDeploy = async (name: string, args: unknown[]) => {
+    const factory = await ethers.getContractFactory(name);
+    const tx = await factory.getDeployTransaction(...args);
+    return ethers.provider.estimateGas({ ...tx, from: deployer.address });
+  };
+  const gasUnits =
+    (await estimateDeploy('CommitmentRegistry', [admin])) +
+    // The real registry address does not exist yet; any non-zero address gives the same cost.
+    (await estimateDeploy('EscrowManager', [admin, deployer.address])) +
+    (deployMockToken ? await estimateDeploy('MockERC20', ['NEXORA Test USD', 'tUSD', 6, 1_000_000n * 10n ** 6n, tokenOwner]) : 0n) +
+    // bindEscrowManager + grantRole(TRIGGER_ROLE)
+    200_000n;
+  const estimatedCost = (gasUnits * feePerGas * 130n) / 100n;
+  if (balance < estimatedCost) {
+    fail(
+      `Deployer ${deployer.address} holds ${ethers.formatEther(balance)} ${gasSymbol}; the deployment needs about ` +
+        `${ethers.formatEther(estimatedCost)} ${gasSymbol} (${gasUnits} gas at ${ethers.formatUnits(feePerGas, 'gwei')} gwei, +30% margin).`,
+    );
   }
 
   const warnings: string[] = [];
@@ -144,7 +168,8 @@ try {
   console.log(`NEXORA deployment plan
   network         ${networkName} (chain id ${chainId})
   deployer/admin  ${deployer.address}
-  balance         ${ethers.formatEther(balance)}
+  balance         ${ethers.formatEther(balance)} ${gasSymbol}
+  estimated cost  ${ethers.formatEther(estimatedCost)} ${gasSymbol} (${gasUnits} gas at ${ethers.formatUnits(feePerGas, 'gwei')} gwei, +30%)
   event oracle    ${eventOracle}
   relayer         ${relayer ?? '(not set)'}
   contracts       CommitmentRegistry, EscrowManager${deployMockToken ? `, MockERC20 (test token, owner ${tokenOwner})` : ''}`);
