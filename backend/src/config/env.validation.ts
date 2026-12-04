@@ -24,6 +24,10 @@ export interface EnvironmentVariables {
   GITHUB_TOKEN?: string;
   GITHUB_TIMEOUT_MS: number;
   RISK_EVENT_WINDOW_DAYS: number;
+  AUTH_DOMAIN: string;
+  AUTH_URI: string;
+  AUTH_RATE_LIMIT_PER_MINUTE: number;
+  TRUST_PROXY: boolean;
 }
 
 const NODE_ENVS: readonly NodeEnv[] = ['development', 'test', 'production'];
@@ -86,8 +90,29 @@ export function validateEnv(
     optionalString(config.CORS_ORIGINS) ?? 'http://localhost:5173'
   )
     .split(',')
-    .map((origin) => origin.trim())
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
     .filter(Boolean);
+  for (const origin of corsOrigins) {
+    // Wildcards would let any site call the API with a user's token.
+    if (!/^https?:\/\/[^/*\s]+$/.test(origin)) {
+      throw new Error(
+        `CORS_ORIGINS entries must be explicit origins such as https://app.example (received "${origin}")`,
+      );
+    }
+  }
+
+  // The sign-in message names the site the user is signing in to (EIP-4361).
+  const authUri = (
+    optionalString(config.AUTH_URI) ??
+    corsOrigins[0] ??
+    'http://localhost:5173'
+  ).replace(/\/+$/, '');
+  let authDomain: string;
+  try {
+    authDomain = optionalString(config.AUTH_DOMAIN) ?? new URL(authUri).host;
+  } catch {
+    throw new Error(`AUTH_URI must be an absolute URL (received "${authUri}")`);
+  }
 
   const jwtSecret = optionalString(config.JWT_SECRET);
   if (!jwtSecret || jwtSecret.length < 32) {
@@ -142,5 +167,13 @@ export function validateEnv(
       'RISK_EVENT_WINDOW_DAYS',
       90,
     ),
+    AUTH_DOMAIN: authDomain,
+    AUTH_URI: authUri,
+    AUTH_RATE_LIMIT_PER_MINUTE: parsePositiveInt(
+      config.AUTH_RATE_LIMIT_PER_MINUTE,
+      'AUTH_RATE_LIMIT_PER_MINUTE',
+      20,
+    ),
+    TRUST_PROXY: optionalString(config.TRUST_PROXY) === 'true',
   };
 }

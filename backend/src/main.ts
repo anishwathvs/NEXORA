@@ -3,6 +3,7 @@ import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module.js';
+import { applyHttpSecurity } from './common/http/security.js';
 import type { EnvironmentVariables } from './config/env.validation.js';
 
 async function bootstrap(): Promise<void> {
@@ -13,14 +14,14 @@ async function bootstrap(): Promise<void> {
   const port = config.get('PORT', { infer: true });
 
   app.setGlobalPrefix(prefix);
-  app.enableCors({ origin: config.get('CORS_ORIGINS', { infer: true }) });
+  applyHttpSecurity(app, {
+    CORS_ORIGINS: config.get('CORS_ORIGINS', { infer: true }),
+    TRUST_PROXY: config.get('TRUST_PROXY', { infer: true }),
+  });
   app.enableShutdownHooks();
 
   await app.listen(port);
-  Logger.log(
-    `NEXORA API listening on http://localhost:${port}/${prefix}`,
-    'Bootstrap',
-  );
+  Logger.log(`NEXORA API listening on http://localhost:${port}/${prefix}`, 'Bootstrap');
 }
 
 await bootstrap();

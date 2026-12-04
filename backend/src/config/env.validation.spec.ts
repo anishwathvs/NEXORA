@@ -21,7 +21,22 @@ describe('validateEnv', () => {
       GITHUB_TOKEN: undefined,
       GITHUB_TIMEOUT_MS: 5000,
       RISK_EVENT_WINDOW_DAYS: 90,
+      AUTH_DOMAIN: 'localhost:5173',
+      AUTH_URI: 'http://localhost:5173',
+      AUTH_RATE_LIMIT_PER_MINUTE: 20,
+      TRUST_PROXY: false,
     });
+  });
+
+  it('rejects wildcard or malformed CORS origins', () => {
+    expect(() => validateEnv({ JWT_SECRET: SECRET, CORS_ORIGINS: '*' })).toThrow();
+    expect(() => validateEnv({ JWT_SECRET: SECRET, CORS_ORIGINS: 'https://*.example.com' })).toThrow();
+  });
+
+  it('derives the sign-in domain from the first CORS origin', () => {
+    const env = validateEnv({ JWT_SECRET: SECRET, CORS_ORIGINS: 'https://app.example.com/' });
+    expect(env.AUTH_URI).toBe('https://app.example.com');
+    expect(env.AUTH_DOMAIN).toBe('app.example.com');
   });
 
   it('parses provided values', () => {

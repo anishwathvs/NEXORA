@@ -1,3 +1,4 @@
+import { applyHttpSecurity } from '../src/common/http/security.js';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { Wallet } from 'ethers';
@@ -45,6 +46,7 @@ export async function createTestApp() {
     .compile();
   const app = moduleRef.createNestApplication<INestApplication<App>>();
   app.setGlobalPrefix('api');
+  applyHttpSecurity(app, { CORS_ORIGINS: ['http://localhost:5173'], TRUST_PROXY: false });
   await app.init();
   return { app, github, prisma: app.get(PrismaService) };
 }

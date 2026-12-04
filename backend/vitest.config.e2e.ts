@@ -16,6 +16,9 @@ export default defineConfig({
       DATABASE_URL: process.env.TEST_DATABASE_URL ?? '',
       ADMIN_WALLET_ADDRESSES: '0x5d5c99edf529335160ff180fa141dd4967fc00d2',
       CHAIN_ID: '80002',
+      CORS_ORIGINS: 'http://localhost:5173',
+      // High enough for the suites; the rate-limit suite builds its own app.
+      AUTH_RATE_LIMIT_PER_MINUTE: '1000',
     },
     // Suites share one database; run files one at a time.
     fileParallelism: false,
