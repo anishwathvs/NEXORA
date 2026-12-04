@@ -141,7 +141,7 @@ export function Pagination({
 export function Mono({ children, href, title }: { children: ReactNode; href?: string; title?: string }) {
   const cls = 'font-mono text-[12.5px]'
   return href ? (
-    <a href={href} target="_blank" rel="noreferrer noopener" title={title} className={cn(cls, 'inline-flex items-center gap-1 text-primary-700 hover:underline')}>
+    <a href={href} target="_blank" rel="noreferrer noopener" title={title} className={cn(cls, 'inline-flex items-center gap-1 text-primary-700 underline underline-offset-2 hover:decoration-2')}>
       {children}
       <Icon name="external" size={12} />
     </a>

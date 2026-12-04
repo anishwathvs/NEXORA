@@ -104,7 +104,6 @@ export function WalletMenuSection({ onDone }: { onDone: () => void }) {
         ) : null}
       </div>
       <button
-        role="menuitem"
         type="button"
         onClick={() => {
           onDone()

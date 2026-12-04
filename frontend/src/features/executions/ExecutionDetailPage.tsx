@@ -146,11 +146,11 @@ function ExecutionView({ x }: { x: ExecutionDetail }) {
               <DescriptionList
                 columns={1}
                 items={[
-                  { label: 'Commitment', value: <Link className="text-primary-700 hover:underline" to={`/commitments/${c.id}`}>{c.title}</Link> },
+                  { label: 'Commitment', value: <Link className="text-primary-700 underline underline-offset-2 hover:decoration-2" to={`/commitments/${c.id}`}>{c.title}</Link> },
                   {
                     label: 'Triggering event',
                     value: c.triggeredByEventId ? (
-                      <Link className="text-primary-700 hover:underline" to={`/events/${c.triggeredByEventId}`}>
+                      <Link className="text-primary-700 underline underline-offset-2 hover:decoration-2" to={`/events/${c.triggeredByEventId}`}>
                         View event
                       </Link>
                     ) : (

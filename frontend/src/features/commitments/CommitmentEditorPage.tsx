@@ -30,6 +30,7 @@ import { cn } from '../../lib/cn'
 import { useDebounced, useDocumentTitle, useProjectOptions } from '../../lib/hooks'
 import { derivedTerms, MAX_MILESTONES, milestoneRowErrors, toMilestoneInputs, type MilestoneRow } from './milestonePlan'
 import { PRIMARY_PRESET_IDS, presetFor, SEVERITIES, TRIGGER_PRESETS } from './triggers'
+import { focusFirstInvalid } from '../../lib/focus'
 
 interface FormState {
   title: string
@@ -254,7 +255,7 @@ function Editor({ existing }: { existing?: CommitmentDetail }) {
   const submit = (e: FormEvent) => {
     e.preventDefault()
     setSubmitted(true)
-    if (!complete) return
+    if (!complete) return focusFirstInvalid(e.currentTarget as HTMLFormElement)
     save.mutate(toBody(form))
   }
 
@@ -474,7 +475,7 @@ function Editor({ existing }: { existing?: CommitmentDetail }) {
                 testToken ? (
                   <>
                     ERC-20 the escrow holds; required to register on-chain.{' '}
-                    <button type="button" className="font-medium text-primary-700 hover:underline" onClick={() => set('tokenAddress', testToken)}>
+                    <button type="button" className="font-medium text-primary-700 underline underline-offset-2 hover:decoration-2" onClick={() => set('tokenAddress', testToken)}>
                       Use the {chain?.chainName} test token
                     </button>
                   </>

@@ -49,7 +49,7 @@ export function ReviewsPage() {
         <QueryView query={list}>
           {(page) =>
             page.items.length === 0 ? (
-              <EmptyState
+              <EmptyState headingLevel={2}
                 icon="review"
                 title={tab === 'reviewable' ? 'Nothing to review' : 'No submissions'}
                 description={tab === 'reviewable' ? 'Migrations you are authorised to review appear here.' : undefined}

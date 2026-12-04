@@ -1,12 +1,12 @@
 import '@xyflow/react/dist/style.css'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Background, Controls, MarkerType, ReactFlow, type Connection, type Edge, type NodeTypes } from '@xyflow/react'
-import { useMemo, useState } from 'react'
+import { Background, Controls, MarkerType, ReactFlow, type Connection, type Edge, type NodeTypes, type OnEdgesChange, type OnNodesChange } from '@xyflow/react'
+import { useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { RiskScore } from '../../components/charts/RiskGauge'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { QueryView } from '../../components/QueryView'
-import { Alert, Badge, Button, ButtonLink, Card, CardBody, CardHeader, DescriptionList, EmptyState, Icon, PageHeader, Select, Skeleton } from '../../components/ui'
+import { Alert, Badge, Button, ButtonLink, Card, CardBody, CardHeader, DescriptionList, EmptyState, Icon, PageHeader, Select, Skeleton, Table } from '../../components/ui'
 import { dependenciesApi } from '../../lib/api/dependencies'
 import { riskApi } from '../../lib/api/misc'
 import { queryKeys } from '../../lib/api/queryKeys'
@@ -106,6 +106,7 @@ function GraphCanvas({ graph, onConnect }: { graph: GraphData; onConnect: (c: Co
   const qc = useQueryClient()
   const [selection, setSelection] = useState<Selection>(null)
   const [removing, setRemoving] = useState(false)
+  const detailsRef = useRef<HTMLDivElement>(null)
   const mine = useMemo(() => new Set(user?.maintainerships.map((m) => m.project.id)), [user])
 
   const riskIds = useMemo(() => graph.nodes.slice(0, RISK_LIMIT).map((n) => n.id), [graph])
@@ -149,6 +150,19 @@ function GraphCanvas({ graph, onConnect }: { graph: GraphData; onConnect: (c: Co
   const selectedNode = selection?.kind === 'node' ? graph.nodes.find((n) => n.id === selection.id) : undefined
   const selectedEdge = selection?.kind === 'edge' ? graph.edges.find((e) => e.id === selection.id) : undefined
   const name = (id: string) => graph.nodes.find((n) => n.id === id)?.data.name ?? id
+  // Keyboard selection inside the canvas (Tab to a node or edge, then Enter) arrives as a select change.
+  const onNodesChange: OnNodesChange<ProjectFlowNode> = (changes) => {
+    const s = changes.toArray().find((c) => c.type === 'select' && c.selected)
+    if (s && 'id' in s) setSelection({ kind: 'node', id: s.id })
+  }
+  const onEdgesChange: OnEdgesChange = (changes) => {
+    const s = changes.toArray().find((c) => c.type === 'select' && c.selected)
+    if (s && 'id' in s) setSelection({ kind: 'edge', id: s.id })
+  }
+  const showDetails = (next: Selection) => {
+    setSelection(next)
+    requestAnimationFrame(() => detailsRef.current?.focus())
+  }
 
   const remove = useMutation({
     mutationFn: (id: string) => dependenciesApi.remove(id),
@@ -164,7 +178,7 @@ function GraphCanvas({ graph, onConnect }: { graph: GraphData; onConnect: (c: Co
   })
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[1fr_320px]">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
       <Card className="relative h-[620px] overflow-hidden">
         {graph.truncated ? (
           <div className="absolute top-3 left-3 z-10">
@@ -181,6 +195,8 @@ function GraphCanvas({ graph, onConnect }: { graph: GraphData; onConnect: (c: Co
           nodesDraggable={false}
           nodesConnectable
           onConnect={onConnect}
+          onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
           onNodeClick={(_, n) => setSelection({ kind: 'node', id: n.id })}
           onEdgeClick={(_, e) => setSelection({ kind: 'edge', id: e.id })}
           onPaneClick={() => setSelection(null)}
@@ -193,7 +209,7 @@ function GraphCanvas({ graph, onConnect }: { graph: GraphData; onConnect: (c: Co
         </ReactFlow>
       </Card>
 
-      <Card className="xl:self-start">
+      <Card className="xl:self-start" ref={detailsRef} tabIndex={-1} aria-label="Selection details" role="region" aria-live="polite">
         {selectedNode ? (
           <>
             <CardHeader title={selectedNode.data.name} description={selectedNode.data.githubFullName} />
@@ -234,8 +250,8 @@ function GraphCanvas({ graph, onConnect }: { graph: GraphData; onConnect: (c: Co
               <DescriptionList
                 columns={1}
                 items={[
-                  { label: 'Upstream', value: <Link className="text-primary-700 hover:underline" to={`/projects/${selectedEdge.source}`}>{name(selectedEdge.source)}</Link> },
-                  { label: 'Downstream', value: <Link className="text-primary-700 hover:underline" to={`/projects/${selectedEdge.target}`}>{name(selectedEdge.target)}</Link> },
+                  { label: 'Upstream', value: <Link className="text-primary-700 underline underline-offset-2 hover:decoration-2" to={`/projects/${selectedEdge.source}`}>{name(selectedEdge.source)}</Link> },
+                  { label: 'Downstream', value: <Link className="text-primary-700 underline underline-offset-2 hover:decoration-2" to={`/projects/${selectedEdge.target}`}>{name(selectedEdge.target)}</Link> },
                   { label: 'Type', value: humanize(selectedEdge.data.dependencyType) },
                   { label: 'Version range', value: selectedEdge.data.versionRange ?? 'any' },
                   { label: 'Open commitments', value: selectedEdge.data.activeCommitments },
@@ -264,6 +280,36 @@ function GraphCanvas({ graph, onConnect }: { graph: GraphData; onConnect: (c: Co
             {risk.isError ? <Alert tone="warning" className="mt-4">Risk scores could not be loaded.</Alert> : null}
           </CardBody>
         )}
+      </Card>
+
+      <Card className="min-w-0 xl:col-span-2">
+        <CardHeader
+          title="Dependencies as a table"
+          description="The same graph as text, for keyboard and screen-reader use. Upstream changes flow to the downstream project."
+        />
+        <Table
+          caption="Dependencies in the graph"
+          rows={graph.edges}
+          rowKey={(e) => e.id}
+          columns={[
+            { key: 'up', header: 'Upstream', cell: (e) => name(e.source) },
+            { key: 'down', header: 'Downstream (depends on it)', cell: (e) => name(e.target) },
+            { key: 'range', header: 'Version range', cell: (e) => e.data.versionRange ?? 'any' },
+            { key: 'type', header: 'Type', cell: (e) => humanize(e.data.dependencyType) },
+            { key: 'covered', header: 'Open commitments', cell: (e) => (e.data.activeCommitments > 0 ? `${e.data.activeCommitments} (covered)` : 'None') },
+            {
+              key: 'details',
+              header: <span className="sr-only">Actions</span>,
+              align: 'right',
+              cell: (e) => (
+                <Button size="sm" variant="secondary" onClick={() => showDetails({ kind: 'edge', id: e.id })} aria-label={`Show details: ${name(e.target)} depends on ${name(e.source)}`}>
+                  Details
+                </Button>
+              ),
+            },
+          ]}
+        />
+        {graph.edges.length === 0 ? <p className="px-5 py-4 text-[13px] text-ink-muted">No dependencies among the projects shown.</p> : null}
       </Card>
 
       <ConfirmDialog

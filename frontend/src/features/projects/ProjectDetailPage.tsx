@@ -121,7 +121,7 @@ function ProjectView({ project }: { project: ProjectDetail }) {
                   {
                     label: 'Repository',
                     value: (
-                      <a href={project.repositoryUrl} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-primary-700 hover:underline">
+                      <a href={project.repositoryUrl} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-primary-700 underline underline-offset-2 hover:decoration-2">
                         {project.githubFullName}
                         <Icon name="external" size={13} />
                       </a>
@@ -132,7 +132,7 @@ function ProjectView({ project }: { project: ProjectDetail }) {
                   {
                     label: 'Homepage',
                     value: project.homepageUrl ? (
-                      <a href={project.homepageUrl} target="_blank" rel="noreferrer noopener" className="text-primary-700 hover:underline">
+                      <a href={project.homepageUrl} target="_blank" rel="noreferrer noopener" className="text-primary-700 underline underline-offset-2 hover:decoration-2">
                         {project.homepageUrl}
                       </a>
                     ) : (

@@ -242,7 +242,7 @@ function Results({ r }: { r: SimulationResult }) {
                     .map((c) => (
                       <li key={c.commitmentId} className="rounded-lg border border-line p-3.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <Link to={`/commitments/${c.commitmentId}`} className="text-[13px] font-medium text-primary-700 hover:underline">
+                          <Link to={`/commitments/${c.commitmentId}`} className="text-[13px] font-medium text-primary-700 underline underline-offset-2 hover:decoration-2">
                             {c.title}
                           </Link>
                           <span className="flex gap-1.5">

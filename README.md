@@ -51,22 +51,37 @@ a dependency, create a commitment in **Commitment Studio**, then explore the
 
 ## Accessibility
 
-The web client targets **WCAG 2.1 AA**:
+The web client targets **WCAG 2.2 AA**. `npm --prefix frontend run e2e:a11y`
+runs against the real app and backend (it creates its own test data through
+the API) and fails on any violation:
 
-- Automated audit of every screen with axe-core (`npm --prefix frontend run
-  e2e:a11y`): **0 violations** on all 16 screens (sign-in, dashboard, projects,
-  graph, commitments, studio, risk, simulator, events, migrations, reviews,
-  executions, notifications, dialogs, 404).
-- Keyboard: "Skip to main content" link on the first Tab, visible focus on
-  every control, dialogs trap and restore focus, all actions reachable
-  without a mouse.
-- Semantics: one `main` landmark and an `h1` per screen, labelled form
-  fields with inline error messages tied by `aria-describedby`, status and
-  transaction messages in `role="status"` / `role="alert"` live regions,
-  `aria-label`s on icon-only buttons and graph controls, `lang="en"`.
-- Colour: text tokens meet 4.5:1 contrast on every surface; status is never
-  shown by colour alone (always an icon or label); every edge of the
-  dependency graph is also listed as text on each project's page.
+- **axe-core** with the WCAG 2.0/2.1/2.2 A and AA rule sets: 23 screens and
+  states — sign-in, dashboard, projects, project detail, dependency graph,
+  commitments, Commitment Studio, commitment detail (milestones, escrow,
+  audit trail), draft editor, risk radar, simulator, events, event detail,
+  migrations, migration detail, maintainer review, executions, execution
+  detail, notifications, 404, the register dialog, a confirmation dialog and
+  the account menu. Four of them are audited again at 200% zoom.
+- **Keyboard and screen-reader checks** (37 in total): skip link moves focus
+  to the main content; dialogs are named, take focus, never let Tab reach the
+  page behind them, close on Escape and return focus to their opener; the
+  account menu is a disclosure that closes on Escape and returns focus; form
+  validation marks fields `aria-invalid`, ties the message with
+  `aria-describedby`, exposes required fields and moves focus to the first
+  error; server errors are announced as alerts; focus is visible on every
+  focusable element of the busiest screen.
+- **Graph alternative**: the dependency graph has a table of every edge with
+  a "Details" button, and canvas nodes and edges can be selected with Tab and
+  Enter.
+- **200% zoom** (720×450 CSS pixels): no screen scrolls horizontally and the
+  navigation opens from the keyboard.
+- **Wallet transactions** are announced through one persistent live region
+  per transaction (unit-tested in `TxStatus.test.tsx`); failures are alerts.
+- Colour: text tokens meet 4.5:1 contrast; links in text are underlined;
+  status is never shown by colour alone (always an icon or label).
+
+Not covered by automation: real screen-reader runs (NVDA, VoiceOver) and
+400% zoom (320 CSS pixels).
 
 ## Testing
 
@@ -77,7 +92,7 @@ The web client targets **WCAG 2.1 AA**:
 | Backend e2e | 77 | Real PostgreSQL and real Hardhat nodes (no mocked chain) |
 | Frontend unit/component | 55 | jsdom |
 | Browser workflows (Playwright) | 12 + 18 steps | The real app; the on-chain flow on a local Hardhat chain |
-| Accessibility (axe-core) | 16 screens | The real app |
+| Accessibility (axe-core + keyboard) | 23 screens/states, 37 checks | The real app |
 
 ## Stack
 

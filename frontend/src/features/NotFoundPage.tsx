@@ -6,7 +6,7 @@ export function NotFoundPage() {
   return (
     <>
       <PageHeader title="Page not found" />
-      <EmptyState
+      <EmptyState headingLevel={2}
         icon="search"
         title="Nothing at this address"
         description="This address does not match any NEXORA screen."

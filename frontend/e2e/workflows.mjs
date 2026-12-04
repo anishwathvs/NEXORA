@@ -269,7 +269,7 @@ try {
 
   await step('session: sign out clears the session', async (p) => {
     await p.getByRole('button', { name: /account menu/i }).click()
-    await p.getByRole('menuitem', { name: 'Sign out' }).click()
+    await p.getByRole('button', { name: 'Sign out' }).click()
     await expectText(p, 'Sign in to NEXORA')
     const stored = await p.evaluate(() => sessionStorage.getItem('nexora.session'))
     if (stored) throw new Error('session still stored after sign-out')

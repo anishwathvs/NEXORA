@@ -29,19 +29,23 @@ export function EmptyState({
   description,
   action,
   className,
+  headingLevel = 3,
 }: {
+  /** 2 when the empty state sits directly under the page heading. */
+  headingLevel?: 2 | 3
   icon?: IconName
   title: string
   description?: ReactNode
   action?: ReactNode
   className?: string
 }) {
+  const Heading = headingLevel === 2 ? 'h2' : 'h3'
   return (
     <div className={cn('flex flex-col items-center px-6 py-12 text-center', className)}>
       <span className="grid size-11 place-items-center rounded-full bg-primary-50 text-primary-600">
         <Icon name={icon} size={20} />
       </span>
-      <h3 className="mt-3 text-sm font-semibold text-ink">{title}</h3>
+      <Heading className="mt-3 text-sm font-semibold text-ink">{title}</Heading>
       {description ? <p className="mt-1 max-w-md text-[13px] text-ink-muted">{description}</p> : null}
       {action ? <div className="mt-4">{action}</div> : null}
     </div>
@@ -91,15 +95,18 @@ export function Alert({
   title,
   children,
   className,
+  live = true,
 }: {
   tone?: AlertTone
+  /** false inside an existing live region, so the message is announced once. */
+  live?: boolean
   title?: ReactNode
   children?: ReactNode
   className?: string
 }) {
   const s = alertStyles[tone]
   return (
-    <div role={tone === 'danger' ? 'alert' : 'status'} className={cn('flex gap-2.5 rounded-lg border px-3.5 py-3 text-[13px]', s.box, className)}>
+    <div role={live ? (tone === 'danger' ? 'alert' : 'status') : undefined} className={cn('flex gap-2.5 rounded-lg border px-3.5 py-3 text-[13px]', s.box, className)}>
       <Icon name={s.icon} size={16} className="mt-0.5 shrink-0" />
       <div className="min-w-0 space-y-0.5">
         {title ? <p className="font-semibold">{title}</p> : null}

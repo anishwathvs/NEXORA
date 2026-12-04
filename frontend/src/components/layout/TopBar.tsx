@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { notificationsApi } from '../../lib/api/misc'
 import { queryKeys } from '../../lib/api/queryKeys'
@@ -12,6 +12,8 @@ export function TopBar({ onMenu }: { onMenu: () => void }) {
   const { user, signOut } = useAuth()
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const panelId = useId()
   const unread = useQuery({
     queryKey: queryKeys.notifications.unreadCount,
     queryFn: () => notificationsApi.list({ unreadOnly: true, take: 1 }),
@@ -23,7 +25,11 @@ export function TopBar({ onMenu }: { onMenu: () => void }) {
     const close = (e: MouseEvent) => {
       if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false)
     }
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setMenuOpen(false)
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      setMenuOpen(false)
+      buttonRef.current?.focus()
+    }
     document.addEventListener('mousedown', close)
     document.addEventListener('keydown', esc)
     return () => {
@@ -54,10 +60,11 @@ export function TopBar({ onMenu }: { onMenu: () => void }) {
       </Link>
       <div className="relative" ref={menuRef}>
         <button
+          ref={buttonRef}
           type="button"
           onClick={() => setMenuOpen((o) => !o)}
           aria-expanded={menuOpen}
-          aria-haspopup="menu"
+          aria-controls={menuOpen ? panelId : undefined}
           aria-label={`Account menu, ${displayUser(user)}`}
           className="flex items-center gap-2.5 rounded-lg border border-line py-1 pr-2 pl-1 hover:bg-surface-muted"
         >
@@ -73,7 +80,7 @@ export function TopBar({ onMenu }: { onMenu: () => void }) {
           <Icon name="chevronDown" size={15} className="text-ink-muted" />
         </button>
         {menuOpen && user ? (
-          <div role="menu" className="absolute right-0 mt-2 w-72 rounded-card border border-line bg-surface p-1.5 shadow-raised">
+          <div id={panelId} role="group" aria-label="Account" className="absolute right-0 mt-2 w-72 rounded-card border border-line bg-surface p-1.5 shadow-raised">
             <div className="px-3 py-2.5">
               <p className="text-[13px] font-medium text-ink">{displayUser(user)}</p>
               <p className="mt-0.5 font-mono text-[11.5px] break-all text-ink-muted">{user.walletAddress}</p>
@@ -87,7 +94,6 @@ export function TopBar({ onMenu }: { onMenu: () => void }) {
             <WalletMenuSection onDone={() => setMenuOpen(false)} />
             <div className="my-1 border-t border-line" />
             <button
-              role="menuitem"
               type="button"
               onClick={() => {
                 setMenuOpen(false)

@@ -24,7 +24,8 @@ export function Table<T>({
   caption?: string
 }) {
   return (
-    <div className="overflow-x-auto">
+    // relative: keeps visually hidden (absolutely positioned) header text inside the scroll box.
+    <div className="relative overflow-x-auto">
       <table className="w-full border-collapse text-left text-[13px]">
         {caption ? <caption className="sr-only">{caption}</caption> : null}
         <thead>

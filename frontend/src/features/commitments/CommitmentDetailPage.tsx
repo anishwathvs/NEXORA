@@ -128,7 +128,7 @@ function CommitmentView({ c }: { c: CommitmentDetail }) {
                 <p className="font-semibold text-ink">{preset.label}</p>
                 <p className="text-xs text-ink-muted">
                   {humanize(c.triggerEventType)} event in{' '}
-                  <Link to={`/projects/${c.upstreamProjectId}`} className="text-primary-700 hover:underline">
+                  <Link to={`/projects/${c.upstreamProjectId}`} className="text-primary-700 underline underline-offset-2 hover:decoration-2">
                     {c.upstreamProject.name}
                   </Link>
                 </p>
@@ -148,7 +148,7 @@ function CommitmentView({ c }: { c: CommitmentDetail }) {
                 <p className="font-semibold text-ink">Fund {formatAmount(c.amount, c.tokenSymbol)}</p>
                 <p className="text-xs text-ink-muted">
                   to{' '}
-                  <Link to={`/projects/${c.downstreamProjectId}`} className="text-primary-700 hover:underline">
+                  <Link to={`/projects/${c.downstreamProjectId}`} className="text-primary-700 underline underline-offset-2 hover:decoration-2">
                     {c.downstreamProject.name}
                   </Link>{' '}
                   after an approved migration
@@ -237,9 +237,9 @@ function CommitmentView({ c }: { c: CommitmentDetail }) {
               <DescriptionList
                 columns={1}
                 items={[
-                  { label: 'Sponsor', value: <Link className="text-primary-700 hover:underline" to={`/projects/${c.sponsorProjectId}`}>{c.sponsorProject.name}</Link> },
-                  { label: 'Upstream', value: <Link className="text-primary-700 hover:underline" to={`/projects/${c.upstreamProjectId}`}>{c.upstreamProject.name}</Link> },
-                  { label: 'Downstream', value: <Link className="text-primary-700 hover:underline" to={`/projects/${c.downstreamProjectId}`}>{c.downstreamProject.name}</Link> },
+                  { label: 'Sponsor', value: <Link className="text-primary-700 underline underline-offset-2 hover:decoration-2" to={`/projects/${c.sponsorProjectId}`}>{c.sponsorProject.name}</Link> },
+                  { label: 'Upstream', value: <Link className="text-primary-700 underline underline-offset-2 hover:decoration-2" to={`/projects/${c.upstreamProjectId}`}>{c.upstreamProject.name}</Link> },
+                  { label: 'Downstream', value: <Link className="text-primary-700 underline underline-offset-2 hover:decoration-2" to={`/projects/${c.downstreamProjectId}`}>{c.downstreamProject.name}</Link> },
                   { label: 'Created', value: formatDateTime(c.createdAt) },
                   { label: 'Activated', value: formatDateTime(c.activatedAt) },
                   { label: 'Triggered', value: formatDateTime(c.triggeredAt) },

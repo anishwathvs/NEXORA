@@ -174,7 +174,7 @@ function MigrationView({ m }: { m: MigrationDetail }) {
                 <DescriptionList
                   columns={1}
                   items={[
-                    { label: 'Title', value: <Link className="text-primary-700 hover:underline" to={`/commitments/${c.id}`}>{c.title}</Link> },
+                    { label: 'Title', value: <Link className="text-primary-700 underline underline-offset-2 hover:decoration-2" to={`/commitments/${c.id}`}>{c.title}</Link> },
                     { label: 'Downstream (contributor)', value: c.downstreamProject.name },
                     { label: 'Reviewers from', value: `${c.upstreamProject.name} or ${c.sponsorProject.name}` },
                     ...(c.milestones.length > 1

@@ -70,7 +70,7 @@ function ActiveTasks() {
       {(page) => {
         const tasks = page.items.filter((c) => mine.has(c.downstreamProjectId))
         return tasks.length === 0 ? (
-          <EmptyState icon="migrations" title="No migration tasks" description="When a commitment funding one of your projects is triggered, its migration task appears here." />
+          <EmptyState headingLevel={2} icon="migrations" title="No migration tasks" description="When a commitment funding one of your projects is triggered, its migration task appears here." />
         ) : (
           <ul className="divide-y divide-line">
             {tasks.map((c) => {
@@ -113,7 +113,7 @@ function Submissions({ mine }: { mine: boolean }) {
     <QueryView query={list}>
       {(page) =>
         page.items.length === 0 ? (
-          <EmptyState icon="migrations" title={mine ? 'No submissions involving your projects' : 'No migrations submitted yet'} />
+          <EmptyState headingLevel={2} icon="migrations" title={mine ? 'No submissions involving your projects' : 'No migrations submitted yet'} />
         ) : (
           <>
             <Table caption="Migration submissions" columns={migrationColumns} rows={page.items} rowKey={(m) => m.id} onRowClick={(m) => navigate(`/migrations/${m.id}`)} />

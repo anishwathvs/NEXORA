@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { Icon } from './Icon'
 
 /** Modal dialog on the native <dialog> element (focus trap, Esc, backdrop). */
@@ -20,6 +20,7 @@ export function Dialog({
   width?: string
 }) {
   const ref = useRef<HTMLDialogElement>(null)
+  const id = useId()
   useEffect(() => {
     const el = ref.current
     if (!el) return
@@ -30,6 +31,8 @@ export function Dialog({
   return (
     <dialog
       ref={ref}
+      aria-labelledby={`${id}-title`}
+      aria-describedby={description ? `${id}-description` : undefined}
       onClose={onClose}
       onCancel={(e) => {
         e.preventDefault()
@@ -44,8 +47,8 @@ export function Dialog({
         <div className="flex max-h-[85dvh] flex-col">
           <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
             <div>
-              <h2 className="text-base font-semibold text-ink">{title}</h2>
-              {description ? <p className="mt-0.5 text-[13px] text-ink-muted">{description}</p> : null}
+              <h2 id={`${id}-title`} className="text-base font-semibold text-ink">{title}</h2>
+              {description ? <p id={`${id}-description`} className="mt-0.5 text-[13px] text-ink-muted">{description}</p> : null}
             </div>
             <button type="button" onClick={onClose} className="rounded-md p-1 text-ink-muted hover:bg-surface-muted hover:text-ink" aria-label="Close">
               <Icon name="close" size={18} />

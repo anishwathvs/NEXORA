@@ -125,7 +125,7 @@ function EventView({ e }: { e: EventDetail }) {
                       {impact.evaluatedCommitments.map((c) => (
                         <li key={c.commitmentId} className="rounded-lg border border-line p-3.5">
                           <div className="flex items-center justify-between gap-3">
-                            <Link to={`/commitments/${c.commitmentId}`} className="text-[13px] font-medium text-primary-700 hover:underline">
+                            <Link to={`/commitments/${c.commitmentId}`} className="text-[13px] font-medium text-primary-700 underline underline-offset-2 hover:decoration-2">
                               Commitment {c.commitmentId.slice(0, 8)}
                             </Link>
                             <Badge tone={c.eligible ? 'success' : 'neutral'} dot>
@@ -163,7 +163,7 @@ function EventView({ e }: { e: EventDetail }) {
             <DescriptionList
               columns={1}
               items={[
-                { label: 'Project', value: <Link className="text-primary-700 hover:underline" to={`/projects/${e.projectId}`}>{e.project.name}</Link> },
+                { label: 'Project', value: <Link className="text-primary-700 underline underline-offset-2 hover:decoration-2" to={`/projects/${e.projectId}`}>{e.project.name}</Link> },
                 { label: 'Version', value: e.version ? `${e.previousVersion ? `${e.previousVersion} → ` : ''}${e.version}` : '—' },
                 { label: 'Occurred', value: formatDateTime(e.occurredAt) },
                 { label: 'Registered', value: formatDateTime(e.createdAt) },
@@ -172,7 +172,7 @@ function EventView({ e }: { e: EventDetail }) {
                 {
                   label: 'Source',
                   value: e.sourceUrl ? (
-                    <a href={e.sourceUrl} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 break-all text-primary-700 hover:underline">
+                    <a href={e.sourceUrl} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 break-all text-primary-700 underline underline-offset-2 hover:decoration-2">
                       {e.sourceUrl} <Icon name="external" size={12} />
                     </a>
                   ) : (

@@ -4,6 +4,7 @@ import { Button, Field, Input, Select, Textarea } from '../../components/ui'
 import type { RegisterProjectBody, UpdateProjectBody } from '../../lib/api/projects'
 import type { Ecosystem, Project } from '../../lib/api/types'
 import { ECOSYSTEMS } from './constants'
+import { focusFirstInvalid } from '../../lib/focus'
 
 const GITHUB_URL = /^https:\/\/(www\.)?github\.com\/[^/\s]+\/[^/\s]+\/?$/i
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
@@ -56,7 +57,7 @@ export function ProjectForm({
     if (v.homepageUrl.trim() && !/^https?:\/\//.test(v.homepageUrl.trim())) next.homepageUrl = 'Must start with http:// or https://'
     if (project && !v.name.trim()) next.name = 'Name is required'
     setErrors(next)
-    if (Object.keys(next).length > 0) return
+    if (Object.keys(next).length > 0) return focusFirstInvalid(e.currentTarget as HTMLFormElement)
 
     const trim = (s: string) => s.trim()
     if (project) {

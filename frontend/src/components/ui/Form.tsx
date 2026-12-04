@@ -43,7 +43,7 @@ export function Field({
   error?: string | null
   required?: boolean
   className?: string
-  children: (props: { id: string; 'aria-describedby'?: string; 'aria-invalid'?: true }) => ReactNode
+  children: (props: { id: string; 'aria-describedby'?: string; 'aria-invalid'?: true; 'aria-required'?: true }) => ReactNode
 }) {
   const id = useId()
   const describedBy = error ? `${id}-error` : hint ? `${id}-hint` : undefined
@@ -53,7 +53,7 @@ export function Field({
         {label}
         {required ? <span className="ml-0.5 text-danger-700" aria-hidden="true">*</span> : null}
       </label>
-      {children({ id, 'aria-describedby': describedBy, 'aria-invalid': error ? true : undefined })}
+      {children({ id, 'aria-describedby': describedBy, 'aria-invalid': error ? true : undefined, 'aria-required': required ? true : undefined })}
       {error ? (
         <p id={`${id}-error`} className="text-xs text-danger-700">
           {error}

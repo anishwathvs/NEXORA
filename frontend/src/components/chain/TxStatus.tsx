@@ -10,7 +10,7 @@ export function TxHash({ hash }: { hash: string }) {
   const url = explorerTxUrl(chain ?? undefined, hash)
   const short = `${hash.slice(0, 10)}…${hash.slice(-8)}`
   return url ? (
-    <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-mono text-[12px] text-primary-700 hover:underline" title={hash}>
+    <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-mono text-[12px] text-primary-700 underline underline-offset-2 hover:decoration-2" title={hash}>
       {short} <Icon name="external" size={12} />
     </a>
   ) : (
@@ -36,13 +36,26 @@ function Steps({ step }: { step: TxStep }) {
   )
 }
 
-/** Progress of a wallet transaction; never claims NEXORA has recorded it unless told. */
+/**
+ * Progress of a wallet transaction; never claims NEXORA has recorded it unless
+ * told. The wrapper is a live region that stays mounted (and takes no space
+ * while empty), so screen readers announce every phase change; a failure is
+ * an alert.
+ */
 export function TxStatus({ state, label, confirmed = false }: { state: TxPhase; label: string; confirmed?: boolean }) {
+  return (
+    <div role="status" aria-live="polite" className="empty:absolute" data-testid={`tx-status-${label}`}>
+      <TxStatusContent state={state} label={label} confirmed={confirmed} />
+    </div>
+  )
+}
+
+function TxStatusContent({ state, label, confirmed }: { state: TxPhase; label: string; confirmed: boolean }) {
   const step = txStep(state, confirmed)
   if (!step) return null
   if (state.phase === 'mined' && confirmed)
     return (
-      <Alert tone="success">
+      <Alert tone="success" live={false}>
         <Steps step={step} />
         <span className="inline-flex flex-wrap items-center gap-2">
           {label}: confirmed and recorded by NEXORA (block {state.blockNumber}). <TxHash hash={state.hash} />
@@ -58,7 +71,7 @@ function TxStatusBody({ state, label, steps }: { state: TxPhase; label: string; 
       return null
     case 'wallet':
       return (
-        <Alert tone="info">
+        <Alert tone="info" live={false}>
           {steps}
           <span className="inline-flex items-center gap-2">
             <Spinner size={14} /> {label}: confirm the request in your wallet.
@@ -67,7 +80,7 @@ function TxStatusBody({ state, label, steps }: { state: TxPhase; label: string; 
       )
     case 'pending':
       return (
-        <Alert tone="info">
+        <Alert tone="info" live={false}>
           {steps}
           <span className="inline-flex flex-wrap items-center gap-2">
             <Spinner size={14} /> {label}: sent, waiting to be included in a block. <TxHash hash={state.hash} />
@@ -76,7 +89,7 @@ function TxStatusBody({ state, label, steps }: { state: TxPhase; label: string; 
       )
     case 'mined':
       return (
-        <Alert tone="warning">
+        <Alert tone="warning" live={false}>
           {steps}
           <span className="inline-flex flex-wrap items-center gap-2">
             {label}: included in block {state.blockNumber}. <TxHash hash={state.hash} />
