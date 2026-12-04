@@ -125,4 +125,5 @@ keystore for private keys.
 - [Environment](docs/environment.md) — every variable, per package
 - [Design system](docs/design-system.md) — tokens, components, layout
 - [Blockchain integration](docs/blockchain-integration.md) — contract events, approval signatures, listener, oracle/relayer, wallet flows
+- [Cloud Run deployment](docs/cloud-run.md) — single container (app + API), Secret Manager, one command
 - [Polygon Amoy runbook](docs/amoy-deployment.md) — deployment, verification and the real testnet workflow (not yet executed)
