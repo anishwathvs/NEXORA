@@ -3,6 +3,8 @@ import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { WebhookCard } from './WebhookCard'
+import { RepositoryCard } from './RepositoryCard'
+import { OwnershipBadge, RepositoryStatusBadges } from './RepositoryEvidence'
 import { MutationError } from '../../components/MutationError'
 import { QueryView } from '../../components/QueryView'
 import {
@@ -129,6 +131,8 @@ function ProjectView({ project }: { project: ProjectDetail }) {
                       </a>
                     ),
                   },
+                  { label: 'GitHub check', value: <RepositoryStatusBadges project={project} /> },
+                  { label: 'Repository control', value: <OwnershipBadge project={project} /> },
                   { label: 'Ecosystem', value: project.ecosystem },
                   { label: 'Package', value: project.packageName ? <Mono>{project.packageName}</Mono> : '—' },
                   {
@@ -158,6 +162,7 @@ function ProjectView({ project }: { project: ProjectDetail }) {
         <div className="space-y-6">
           <MaintainersCard project={project} isOwner={isOwner && project.status === 'ACTIVE'} />
           <ProjectEventsCard projectId={project.id} canManage={canManage} />
+          {isMaintainer ? <RepositoryCard project={project} /> : null}
           {isMaintainer ? <WebhookCard projectId={project.id} repository={project.githubFullName} /> : null}
         </div>
       </div>

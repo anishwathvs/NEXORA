@@ -104,4 +104,44 @@ describe('GithubService', () => {
     expect(await service().fetchRepository('o', 'r')).toMatchObject({ ok: true, data: { archived: true } });
     expect(await service().fetchRelease('o', 'r', 'missing')).toMatchObject({ ok: false, status: 404 });
   });
+
+  it('reads repository identity and file contents', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.endsWith('/repos/o/r'))
+          return Response.json({ id: 77, full_name: 'O/r', archived: false, html_url: 'h', private: true, default_branch: 'trunk' });
+        if (url.endsWith('/repos/o/r/contents/.nexora-verify?ref=trunk'))
+          return Response.json({ type: 'file', encoding: 'base64', content: Buffer.from('nexora-project=p1\n').toString('base64') });
+        if (url.endsWith('/repos/o/r/contents/docs?ref=trunk')) return Response.json([]);
+        return new Response('{}', { status: 404 });
+      }),
+    );
+    expect(await service().fetchRepository('o', 'r')).toEqual({
+      ok: true,
+      data: { id: 77, fullName: 'O/r', archived: false, htmlUrl: 'h', private: true, defaultBranch: 'trunk' },
+    });
+    expect(await service().fetchFile('o', 'r', '.nexora-verify', 'trunk')).toEqual({ ok: true, data: 'nexora-project=p1\n' });
+    expect(await service().fetchFile('o', 'r', 'docs', 'trunk')).toMatchObject({ ok: false, status: 422 });
+    expect(service().authenticated).toBe(true);
+  });
+
+  it('reports rate limiting distinctly from other refusals', async () => {
+    const responses = [
+      new Response('{}', { status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1796112000' } }),
+      new Response('{}', { status: 429 }),
+      new Response('{}', { status: 403, headers: { 'x-ratelimit-remaining': '12' } }),
+    ];
+    vi.stubGlobal('fetch', vi.fn(async () => responses.shift()!));
+    expect(await service().fetchRepository('o', 'r')).toEqual({
+      ok: false,
+      status: 403,
+      rateLimited: true,
+      error: `GitHub API rate limit reached until ${new Date(1796112000 * 1000).toISOString()}`,
+    });
+    expect(await service().fetchRepository('o', 'r')).toMatchObject({ ok: false, status: 429, rateLimited: true });
+    const forbidden = await service().fetchRepository('o', 'r');
+    expect(forbidden).toMatchObject({ ok: false, status: 403 });
+    expect(forbidden).not.toHaveProperty('rateLimited');
+  });
 });

@@ -31,11 +31,14 @@ Conventions
 
 | Method | Path | Access | Description |
 | --- | --- | --- | --- |
-| POST | `/projects` | user | Register from `repositoryUrl` (`https://github.com/owner/repo`); caller becomes OWNER. Duplicate repo or `ecosystem`+`packageName` → 409 |
+| POST | `/projects` | user | Register from `repositoryUrl` (`https://github.com/owner/repo`); caller becomes OWNER. The repository is looked up on GitHub first (see [repository verification](repository-verification.md)): `repositoryStatus` FOUND / NOT_FOUND / UNAVAILABLE. Duplicate repo (by name or GitHub id) or `ecosystem`+`packageName` → 409; renamed repository → 409 naming the current name; with `GITHUB_REQUIRE_REPOSITORY=true`, NOT_FOUND → 400 and UNAVAILABLE → 503 |
 | GET | `/projects` | user | `search`, `ecosystem`, `status`, `mine=true` |
 | GET | `/projects/:id` | user | Project, owner, maintainers, counts |
 | PATCH | `/projects/:id` | maintainer | Update metadata / `payoutAddress` |
 | DELETE | `/projects/:id` | owner | Archive; 409 while commitments are in progress |
+| GET | `/projects/:id/repository` | maintainer | Repository and ownership evidence, plus the `.nexora-verify` instructions |
+| POST | `/projects/:id/repository/check` | maintainer | Look the repository up on GitHub again; 409 if it was renamed or recreated (different GitHub id) |
+| POST | `/projects/:id/ownership/verify` | maintainer | Verify control from `.nexora-verify` on the default branch (must contain `nexora-project=<projectId>`); 400 missing/wrong file, 503 GitHub unavailable |
 | GET | `/projects/:id/maintainers` | user | |
 | POST | `/projects/:id/maintainers` | owner | `{ userId }` or `{ walletAddress }` (user must have signed in) |
 | DELETE | `/projects/:id/maintainers/:userId` | owner | Owner cannot be removed |

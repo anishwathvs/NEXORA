@@ -24,7 +24,7 @@ export interface PullRequestMetadata {
 export type FetchResult<T> =
   | { ok: true; data: T }
   /** `status` is the HTTP status when GitHub answered; absent on network errors. */
-  | { ok: false; error: string; status?: number };
+  | { ok: false; error: string; status?: number; rateLimited?: boolean };
 
 export interface ReleaseMetadata {
   tagName: string;
@@ -46,6 +46,10 @@ export interface RepositoryMetadata {
   fullName: string;
   archived: boolean;
   htmlUrl: string;
+  /** GitHub's numeric id (stable across renames). */
+  id?: number;
+  private?: boolean;
+  defaultBranch?: string;
 }
 
 interface GithubPullResponse {
@@ -83,6 +87,11 @@ export class GithubService {
     this.baseUrl = config.get('GITHUB_API_URL', { infer: true });
     this.token = config.get('GITHUB_TOKEN', { infer: true });
     this.timeoutMs = config.get('GITHUB_TIMEOUT_MS', { infer: true });
+  }
+
+  /** Whether requests carry the server's GITHUB_TOKEN (never the token itself). */
+  get authenticated(): boolean {
+    return Boolean(this.token);
   }
 
   async fetchPullRequest(
@@ -224,18 +233,55 @@ export class GithubService {
     repo: string,
   ): Promise<FetchResult<RepositoryMetadata>> {
     const result = await this.get<{
+      id: number;
       full_name: string;
       archived: boolean;
       html_url: string;
+      private: boolean;
+      default_branch: string;
     }>(this.repoPath(owner, repo));
     if (!result.ok) return result;
     return {
       ok: true,
       data: {
+        id: result.data.id,
         fullName: result.data.full_name,
         archived: Boolean(result.data.archived),
         htmlUrl: result.data.html_url,
+        private: Boolean(result.data.private),
+        defaultBranch: result.data.default_branch,
       },
+    };
+  }
+
+  /** Text content of a file on a branch (up to 1 MB, GitHub's contents API limit). */
+  async fetchFile(
+    owner: string,
+    repo: string,
+    path: string,
+    ref: string,
+  ): Promise<FetchResult<string>> {
+    const result = await this.get<{
+      type: string;
+      encoding?: string;
+      content?: string;
+    }>(
+      `${this.repoPath(owner, repo)}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(ref)}`,
+    );
+    if (!result.ok) return result;
+    if (
+      result.data.type !== 'file' ||
+      result.data.encoding !== 'base64' ||
+      typeof result.data.content !== 'string'
+    )
+      return {
+        ok: false,
+        error: `${path} is not a readable file`,
+        status: 422,
+      };
+    return {
+      ok: true,
+      data: Buffer.from(result.data.content, 'base64').toString('utf8'),
     };
   }
 
@@ -255,10 +301,21 @@ export class GithubService {
         signal: AbortSignal.timeout(this.timeoutMs),
       });
       if (!response.ok) {
+        // GitHub signals rate limiting with 429, or 403 and no remaining quota.
+        const rateLimited =
+          response.status === 429 ||
+          (response.status === 403 &&
+            response.headers.get('x-ratelimit-remaining') === '0');
+        const reset = Number(response.headers.get('x-ratelimit-reset'));
         return {
           ok: false,
-          error: `GitHub API responded ${response.status} for ${path}`,
+          error: rateLimited
+            ? `GitHub API rate limit reached${Number.isFinite(reset) && reset > 0 ? ` until ${new Date(reset * 1000).toISOString()}` : ''}`
+            : response.status === 401
+              ? `GitHub rejected the server's GITHUB_TOKEN (401) for ${path}`
+              : `GitHub API responded ${response.status} for ${path}`,
           status: response.status,
+          ...(rateLimited ? { rateLimited: true } : {}),
         };
       }
       return { ok: true, data: (await response.json()) as T };

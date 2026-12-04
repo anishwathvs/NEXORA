@@ -27,10 +27,16 @@ export class FakeGithubService {
   readonly releases = new Map<string, ReleaseMetadata>();
   readonly advisories = new Map<string, AdvisoryMetadata>();
   readonly repositories = new Map<string, RepositoryMetadata>();
+  /** Keyed "owner/repo@ref:path". */
+  readonly files = new Map<string, string>();
+  /** Set to make every call fail like a network error or a rate limit. */
+  failure: { error: string; status?: number; rateLimited?: boolean } | null = null;
+  authenticated = false;
   calls = 0;
 
   private found<T>(data: T | undefined): FetchResult<T> {
     this.calls += 1;
+    if (this.failure) return { ok: false, ...this.failure };
     return data
       ? { ok: true, data }
       : { ok: false, error: 'GitHub API responded 404', status: 404 };
@@ -55,6 +61,10 @@ export class FakeGithubService {
 
   async fetchRepository(owner: string, repo: string) {
     return this.found(this.repositories.get(`${owner}/${repo}`.toLowerCase()));
+  }
+
+  async fetchFile(owner: string, repo: string, path: string, ref: string) {
+    return this.found(this.files.get(`${owner}/${repo}@${ref}:${path}`.toLowerCase()));
   }
 
   async fetchPullRequest(

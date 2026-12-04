@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
   Patch,
   Post,
   Query,
@@ -21,10 +22,14 @@ import {
   type UpdateProjectDto,
 } from './projects.dto.js';
 import { ProjectsService } from './projects.service.js';
+import { RepositoryVerificationService } from './repository-verification.service.js';
 
 @Controller('projects')
 export class ProjectsController {
-  constructor(private readonly projects: ProjectsService) {}
+  constructor(
+    private readonly projects: ProjectsService,
+    private readonly repositories: RepositoryVerificationService,
+  ) {}
 
   /** Register a project from its GitHub repository URL; the caller becomes OWNER. */
   @Post()
@@ -61,6 +66,26 @@ export class ProjectsController {
   @Delete(':id')
   archive(@CurrentUser() user: AuthUser, @IdParam() id: string) {
     return this.projects.archive(id, user);
+  }
+
+  /** Repository and ownership status, with the ownership-file instructions (maintainers). */
+  @Get(':id/repository')
+  repository(@CurrentUser() user: AuthUser, @IdParam() id: string) {
+    return this.repositories.status(id, user);
+  }
+
+  /** Look the repository up on GitHub again (maintainers). */
+  @Post(':id/repository/check')
+  @HttpCode(200)
+  checkRepository(@CurrentUser() user: AuthUser, @IdParam() id: string) {
+    return this.repositories.recheck(id, user);
+  }
+
+  /** Verify control of the repository from its committed .nexora-verify file (maintainers). */
+  @Post(':id/ownership/verify')
+  @HttpCode(200)
+  verifyOwnership(@CurrentUser() user: AuthUser, @IdParam() id: string) {
+    return this.repositories.verifyByFile(id, user);
   }
 
   @Get(':id/maintainers')

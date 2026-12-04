@@ -24,6 +24,12 @@ export interface EnvironmentVariables {
   GITHUB_TOKEN?: string;
   GITHUB_TIMEOUT_MS: number;
   /**
+   * true: refuse to register a project whose repository GitHub does not
+   * confirm exists (404). Default false: such projects are registered with
+   * repository status NOT_FOUND, shown in the UI.
+   */
+  GITHUB_REQUIRE_REPOSITORY: boolean;
+  /**
    * Master secret for GitHub webhooks. Each project's webhook secret is
    * derived from it, so one project's maintainers cannot sign another's
    * deliveries. Unset: the webhook endpoint answers 503.
@@ -374,6 +380,8 @@ export function validateEnv(
       5000,
     ),
     GITHUB_WEBHOOK_SECRET: webhookSecret,
+    GITHUB_REQUIRE_REPOSITORY:
+      optionalString(config.GITHUB_REQUIRE_REPOSITORY) === 'true',
     RISK_EVENT_WINDOW_DAYS: parsePositiveInt(
       config.RISK_EVENT_WINDOW_DAYS,
       'RISK_EVENT_WINDOW_DAYS',

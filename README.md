@@ -202,6 +202,8 @@ keystore for private keys.
 - [Data model](docs/data-model.md) — Prisma models and constraints
 - [Environment](docs/environment.md) — every variable, per package
 - [Design system](docs/design-system.md) — tokens, components, layout
+- [GitHub event adapter](docs/event-adapter.md) — signed webhooks, simulated events, version-aware impact
+- [Repository verification](docs/repository-verification.md) — exists / accessible / controlled, and the evidence for each
 - [Blockchain integration](docs/blockchain-integration.md) — contract events, approval signatures, listener, oracle/relayer, wallet flows
 - [Cloud Run deployment](docs/cloud-run.md) — single container (app + API), Secret Manager, one command
 - [Polygon Amoy runbook](docs/amoy-deployment.md) — deployment, verification and the real testnet workflow (not yet executed)

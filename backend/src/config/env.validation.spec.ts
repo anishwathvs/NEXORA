@@ -20,6 +20,7 @@ describe('validateEnv', () => {
       GITHUB_API_URL: 'https://api.github.com',
       GITHUB_TOKEN: undefined,
       GITHUB_TIMEOUT_MS: 5000,
+      GITHUB_REQUIRE_REPOSITORY: false,
       RISK_EVENT_WINDOW_DAYS: 90,
       AUTH_DOMAIN: 'localhost:5173',
       AUTH_URI: 'http://localhost:5173',

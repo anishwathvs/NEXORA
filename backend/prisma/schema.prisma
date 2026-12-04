@@ -85,6 +85,32 @@ enum EventSource {
   SIMULATED
 }
 
+/// Result of looking the repository up with the GitHub API.
+enum RepositoryCheckStatus {
+  NOT_CHECKED
+  /// GitHub returned it: it exists and NEXORA can read it.
+  FOUND
+  /// GitHub answered 404: it does not exist, or it is private and NEXORA's
+  /// credentials cannot see it (GitHub does not say which).
+  NOT_FOUND
+  /// Network failure, rate limit or GitHub error: not known yet.
+  UNAVAILABLE
+}
+
+enum OwnershipStatus {
+  UNVERIFIED
+  VERIFIED
+}
+
+enum OwnershipMethod {
+  /// A delivery signed with the project's webhook secret arrived from the
+  /// repository: someone with admin rights on it installed the webhook.
+  SIGNED_WEBHOOK
+  /// The default branch holds .nexora-verify with this project's challenge:
+  /// someone with write access committed it.
+  REPOSITORY_FILE
+}
+
 enum WebhookDeliveryStatus {
   /// Turned into an event (new or already known).
   PROCESSED
@@ -290,9 +316,24 @@ model Project {
   homepageUrl    String?       @db.VarChar(300)
   payoutAddress  String?       @db.VarChar(42)
   status         ProjectStatus @default(ACTIVE)
-  ownerId        String        @db.Uuid
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
+
+  /// What the GitHub API said about the repository (see RepositoryCheckStatus).
+  repositoryStatus    RepositoryCheckStatus @default(NOT_CHECKED)
+  /// GitHub's numeric repository id: survives renames, identifies webhooks.
+  githubRepoId        BigInt?               @unique
+  repositoryPrivate   Boolean?
+  repositoryArchived  Boolean?
+  defaultBranch       String?               @db.VarChar(255)
+  repositoryCheckedAt DateTime?
+  repositoryDetail    String?               @db.VarChar(500)
+  /// Whether someone in this project proved control of the repository.
+  ownershipStatus     OwnershipStatus       @default(UNVERIFIED)
+  ownershipMethod     OwnershipMethod?
+  ownershipVerifiedAt DateTime?
+  ownershipDetail     String?               @db.VarChar(500)
+  ownerId             String                @db.Uuid
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
 
   owner                User              @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Restrict)
   maintainers          Maintainer[]

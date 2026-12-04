@@ -14,6 +14,7 @@ import { parseRepositoryUrl } from '../github-integration/github-urls.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { publicUserSelect } from '../users/users.service.js';
 import { ProjectAccessService } from './project-access.service.js';
+import { RepositoryVerificationService } from './repository-verification.service.js';
 import type {
   AddMaintainerDto,
   ListProjectsDto,
@@ -37,6 +38,7 @@ export class ProjectsService {
     private readonly access: ProjectAccessService,
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
+    private readonly repositories: RepositoryVerificationService,
   ) {}
 
   async register(dto: RegisterProjectDto, user: AuthUser) {
@@ -52,10 +54,17 @@ export class ProjectsService {
       );
     }
 
+    // Outside the transaction: a network call must not hold a database lock.
+    const check = await this.repositories.checkForRegistration(
+      repo.owner,
+      repo.repo,
+    );
+
     try {
       return await this.prisma.client.$transaction(async (tx) => {
         const project = await tx.project.create({
           data: {
+            ...this.repositories.fields(check),
             name: dto.name ?? repo.repo,
             description: dto.description,
             githubFullName: repo.fullName,
@@ -77,14 +86,18 @@ export class ProjectsService {
           action: 'project.registered',
           entityType: 'Project',
           entityId: project.id,
-          metadata: { githubFullName: repo.fullName },
+          metadata: {
+            githubFullName: repo.fullName,
+            repositoryStatus: check.status,
+            repositoryDetail: check.detail,
+          },
         });
         return project;
       });
     } catch (error) {
       if (isUniqueViolation(error)) {
         throw new ConflictException(
-          `A project for ${repo.fullName}${dto.packageName ? ` or package ${dto.packageName}` : ''} is already registered`,
+          `A project for ${repo.fullName}${dto.packageName ? ` or package ${dto.packageName}` : ''} is already registered${check.status === 'FOUND' ? ' (GitHub repositories are matched by id, so a renamed repository counts as the same one)' : ''}`,
         );
       }
       throw error;

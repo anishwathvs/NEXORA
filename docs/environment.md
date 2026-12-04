@@ -48,7 +48,8 @@ server with a clear error.
 | `AUTH_RATE_LIMIT_PER_MINUTE` | no | `20` | Requests per client IP per minute to `/auth/nonce` and `/auth/verify` |
 | `TRUST_PROXY` | no | `false` | `true` only behind one trusted reverse proxy, so rate limits use the forwarded client IP |
 | `GITHUB_API_URL` | no | `https://api.github.com` | GitHub REST API base URL |
-| `GITHUB_TOKEN` | no | — | GitHub token (rate limits, private repositories) |
+| `GITHUB_TOKEN` | no | — | GitHub token, read-only use: higher rate limits and reading private repositories. What this token may do is never treated as a user's ownership of a repository |
+| `GITHUB_REQUIRE_REPOSITORY` | no | `false` | `true`: refuse to register a repository GitHub does not find (400), or cannot be checked (503). `false`: register it with status NOT_FOUND / UNAVAILABLE, shown in the UI |
 | `GITHUB_TIMEOUT_MS` | no | `5000` | Timeout for GitHub API calls |
 | `GITHUB_WEBHOOK_SECRET` | no | — | Master secret (≥ 32 characters, a Secret Manager secret in production) for GitHub webhooks. Each project's webhook secret is derived from it. Unset: `POST /webhooks/github` answers 503 |
 | `RISK_EVENT_WINDOW_DAYS` | no | `90` | Incident look-back window for the Risk Radar |

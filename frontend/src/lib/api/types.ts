@@ -78,7 +78,24 @@ export interface Project {
   ownerId: string
   createdAt: string
   updatedAt: string
+  /** What GitHub's API said about the repository when last checked. */
+  repositoryStatus?: RepositoryCheckStatus
+  githubRepoId?: string | null
+  repositoryPrivate?: boolean | null
+  repositoryArchived?: boolean | null
+  defaultBranch?: string | null
+  repositoryCheckedAt?: string | null
+  repositoryDetail?: string | null
+  /** VERIFIED only on evidence of write/admin access: a committed file or a signed webhook. */
+  ownershipStatus?: OwnershipStatus
+  ownershipMethod?: OwnershipMethod | null
+  ownershipVerifiedAt?: string | null
+  ownershipDetail?: string | null
 }
+
+export type RepositoryCheckStatus = 'NOT_CHECKED' | 'FOUND' | 'NOT_FOUND' | 'UNAVAILABLE'
+export type OwnershipStatus = 'UNVERIFIED' | 'VERIFIED'
+export type OwnershipMethod = 'SIGNED_WEBHOOK' | 'REPOSITORY_FILE'
 
 export interface ProjectListItem extends Project {
   _count: { dependents: number; upstreamDependencies: number; maintainers: number }

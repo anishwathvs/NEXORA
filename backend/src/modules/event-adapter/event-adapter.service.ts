@@ -141,6 +141,15 @@ export class EventAdapterService {
     )
       throw new UnauthorizedException('Invalid or missing X-Hub-Signature-256');
 
+    // Repository identity: GitHub's numeric id survives renames but not a
+    // delete-and-recreate. A secret installed on another repository is refused.
+    const repositoryId = BigInt(envelope.data.repository.id);
+    if (project.githubRepoId !== null && project.githubRepoId !== repositoryId)
+      throw new ConflictException(
+        `Delivery comes from GitHub repository id ${repositoryId}, but ${fullName} is registered as id ${project.githubRepoId}`,
+      );
+    await this.recordControl(project, repositoryId, eventName);
+
     const parsed = parseDelivery(eventName, payload);
     if (parsed.kind === 'ping')
       return { status: 'pong', detail: `Webhook for ${fullName} is connected` };
@@ -154,7 +163,7 @@ export class EventAdapterService {
       action: envelope.data.action ?? null,
       projectId: project.id,
       repositoryFullName: fullName,
-      repositoryId: BigInt(envelope.data.repository.id),
+      repositoryId,
     });
     if (claim.duplicate)
       return {
@@ -218,6 +227,59 @@ export class EventAdapterService {
       this.logger.error(`Webhook delivery ${deliveryId} failed: ${message}`);
       await this.finish(deliveryId, 'FAILED', message, null);
       throw error;
+    }
+  }
+
+  /**
+   * A delivery signed with the project's secret proves someone with admin
+   * access to the repository installed the webhook: record that as
+   * ownership evidence (once), and the repository id if not yet known.
+   */
+  private async recordControl(
+    project: Project,
+    repositoryId: bigint,
+    eventName: string,
+  ) {
+    if (project.ownershipStatus === 'VERIFIED' && project.githubRepoId !== null)
+      return;
+    try {
+      await this.prisma.client.$transaction(async (tx) => {
+        const updated = await tx.project.updateMany({
+          where: {
+            id: project.id,
+            OR: [{ githubRepoId: null }, { githubRepoId: repositoryId }],
+          },
+          data: {
+            githubRepoId: repositoryId,
+            ...(project.ownershipStatus === 'VERIFIED'
+              ? {}
+              : {
+                  ownershipStatus: 'VERIFIED' as const,
+                  ownershipMethod: 'SIGNED_WEBHOOK' as const,
+                  ownershipVerifiedAt: new Date(),
+                  ownershipDetail: `A "${eventName}" delivery was signed with this project's webhook secret: someone with admin access to the repository installed the webhook`,
+                }),
+          },
+        });
+        if (updated.count === 1 && project.ownershipStatus !== 'VERIFIED')
+          await this.audit.record(tx, {
+            actorId: null,
+            action: 'project.ownership_verified',
+            entityType: 'Project',
+            entityId: project.id,
+            metadata: {
+              method: 'SIGNED_WEBHOOK',
+              githubRepoId: repositoryId.toString(),
+            },
+          });
+      });
+    } catch (error) {
+      // Another project already holds this repository id (a renamed duplicate):
+      // leave ownership unverified rather than fail the delivery.
+      if (!isUniqueViolation(error)) throw error;
+      this.logger.warn(
+        `Repository id ${repositoryId} is already registered to another project; ${project.githubFullName} not marked verified`,
+      );
     }
   }
 

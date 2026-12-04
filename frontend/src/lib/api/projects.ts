@@ -1,5 +1,15 @@
 import { http } from './client'
-import type { Ecosystem, Maintainer, Page, ProjectDetail, ProjectListItem, Project } from './types'
+import type {
+  Ecosystem,
+  Maintainer,
+  OwnershipMethod,
+  OwnershipStatus,
+  Page,
+  ProjectDetail,
+  ProjectListItem,
+  Project,
+  RepositoryCheckStatus,
+} from './types'
 
 export interface ProjectQuery {
   search?: string
@@ -40,6 +50,26 @@ export const projectsApi = {
   removeMaintainer: (id: string, userId: string) =>
     http.delete<{ removed: true }>(`/projects/${id}/maintainers/${userId}`),
   webhook: (id: string) => http.get<WebhookSettings>(`/projects/${id}/webhook`),
+  repository: (id: string) => http.get<RepositoryVerification>(`/projects/${id}/repository`),
+  checkRepository: (id: string) => http.post<RepositoryVerification>(`/projects/${id}/repository/check`),
+  verifyOwnership: (id: string) => http.post<RepositoryVerification>(`/projects/${id}/ownership/verify`),
+}
+
+/** Repository and ownership evidence for a project (maintainers only). */
+export interface RepositoryVerification {
+  projectId: string
+  repository: {
+    status: RepositoryCheckStatus
+    githubRepoId: string | null
+    private: boolean | null
+    archived: boolean | null
+    defaultBranch: string | null
+    checkedAt: string | null
+    detail: string | null
+  }
+  ownership: { status: OwnershipStatus; method: OwnershipMethod | null; verifiedAt: string | null; detail: string | null }
+  /** Present on GET only. */
+  instructions?: { file: string; line: string; branch: string | null }
 }
 
 export interface WebhookDeliveryItem {
