@@ -1,0 +1,13 @@
+{
+  "Nexora": {
+    "admin": "0x0000000000000000000000000000000000000000",
+    "eventOracle": "0x0000000000000000000000000000000000000000"
+  },
+  "NexoraMockToken": {
+    "owner": "0x0000000000000000000000000000000000000000",
+    "name": "NEXORA Test USD",
+    "symbol": "tUSD",
+    "decimals": 6,
+    "initialSupply": "1000000000000n"
+  }
+}

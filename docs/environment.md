@@ -61,6 +61,8 @@ The API starts without it and reports `database.configured: false` on
 ## Blockchain — `blockchain/.env`
 
 Not needed to compile or test. Required only when targeting `--network amoy`.
+Compiling downloads solc 0.8.28 from `binaries.soliditylang.org` on first
+use, so that host must be reachable.
 Resolved lazily via Hardhat `configVariable()`; the Hardhat keystore
 (`npx hardhat keystore set <NAME>`) takes precedence over the environment.
 
@@ -68,3 +70,12 @@ Resolved lazily via Hardhat `configVariable()`; the Hardhat keystore
 | --- | --- |
 | `POLYGON_AMOY_RPC_URL` | Amoy JSON-RPC endpoint |
 | `AMOY_DEPLOYER_PRIVATE_KEY` | Testnet-only deployer key (prefer the keystore) |
+
+Read by `scripts/deploy.ts` (addresses and flags only, never keys):
+
+| Variable | Description |
+| --- | --- |
+| `NEXORA_ADMIN` | Admin of both contracts. Required on Amoy; must be the deployer. Defaults to the deployer locally |
+| `NEXORA_EVENT_ORACLE` | Address granted `TRIGGER_ROLE` (backend event oracle). Required on Amoy |
+| `NEXORA_DEPLOY_MOCK_TOKEN` | `true` / `false`; default `true` locally, `false` on Amoy |
+| `NEXORA_CONFIRM_DEPLOY` | Must equal the network name (`amoy`) to deploy to a public network; otherwise the script is a dry run |

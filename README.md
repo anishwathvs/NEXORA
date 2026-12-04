@@ -3,14 +3,16 @@
 NEXORA is an event-driven blockchain protocol that coordinates economic
 commitments between open-source projects when upstream dependency events occur.
 
-> **Status: Phase 3 — web client.** The PostgreSQL data model, authenticated
-> REST API, core business logic (commitments, events, migration evidence,
-> approvals, risk radar, what-if simulator, chain reaction engine) and the web
-> client for all of it, with MetaMask sign-in, are implemented and tested.
-> Smart contracts and on-chain payment are not built yet: escrow deposits can
-> be recorded but nothing confirms them on-chain, so no commitment shows as
-> funded and no settlement completes. Events are registered manually (no GitHub
-> ingestion yet). Nothing is deployed.
+> **Status: Phase 4 — smart contracts.** The PostgreSQL data model,
+> authenticated REST API, core business logic and the web client with MetaMask
+> sign-in are implemented and tested. The Solidity contracts
+> (`CommitmentRegistry`, `EscrowManager`, `MockERC20`) are implemented and
+> tested, with checked deployment scripts for a local node and Polygon Amoy.
+> Nothing is deployed to Amoy yet, and the backend does not read the chain yet:
+> the listener and relayer are specified in
+> [docs/blockchain-integration.md](docs/blockchain-integration.md). Until they
+> exist, no commitment shows as funded and no settlement completes in the app.
+> Events are registered manually (no GitHub ingestion yet).
 
 ## Stack
 
@@ -19,7 +21,7 @@ commitments between open-source projects when upstream dependency events occur.
 | Frontend | React 19, TypeScript, Vite 8, Tailwind CSS 4, React Router 7 |
 | Backend | NestJS 12 (ESM), REST, Vitest |
 | Database | PostgreSQL, Prisma 7 (`@prisma/adapter-pg`) |
-| Blockchain | Solidity 0.8.28, Hardhat 3, ethers v6, mocha/chai |
+| Blockchain | Solidity 0.8.28, OpenZeppelin Contracts 5, Hardhat 3 + Ignition, ethers v6, mocha/chai |
 | Network | Polygon Amoy (chain id 80002) |
 | Web client | TanStack Query 5, React Flow (`@xyflow/react`), MetaMask (EIP-1193), Vitest + Testing Library |
 
@@ -120,3 +122,4 @@ keystore for private keys.
 - [Data model](docs/data-model.md) — Prisma models and constraints
 - [Environment](docs/environment.md) — every variable, per package
 - [Design system](docs/design-system.md) — tokens, components, layout
+- [Blockchain integration](docs/blockchain-integration.md) — contract events, approval signatures, backend listener spec

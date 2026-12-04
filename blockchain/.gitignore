@@ -9,3 +9,5 @@ ignition/deployments/chain-31337/
 .env
 .env.*
 !.env.example
+# Local deployment records (public-network records are committed)
+deployments/localhost.json

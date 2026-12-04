@@ -9,5 +9,5 @@
     "noEmit": true,
     "types": ["node", "mocha"]
   },
-  "include": ["hardhat.config.ts", "test", "scripts", "ignition"]
+  "include": ["hardhat.config.ts", "test", "scripts", "ignition", "types"]
 }

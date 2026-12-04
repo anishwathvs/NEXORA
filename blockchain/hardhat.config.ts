@@ -9,7 +9,10 @@ import { configVariable, defineConfig } from 'hardhat/config';
  * - `amoy`: Polygon Amoy testnet (chain id 80002). Its RPC URL and deployer key
  *   are configuration variables, resolved lazily (only when the network is
  *   actually used), from the Hardhat keystore or the environment.
- *   Nothing is deployed in this phase.
+ * - `localhost`: a local `hardhat node` (chain id 31337).
+ *
+ * Deploy with `scripts/deploy.ts`, which checks the network and configuration
+ * before anything is sent.
  */
 export default defineConfig({
   plugins: [hardhatToolboxMochaEthersPlugin],
@@ -37,6 +40,13 @@ export default defineConfig({
     hardhatOp: {
       type: 'edr-simulated',
       chainType: 'op',
+    },
+    // `npm run node` (hardhat node) on this machine.
+    localhost: {
+      type: 'http',
+      chainType: 'l1',
+      chainId: 31337,
+      url: 'http://127.0.0.1:8545',
     },
     amoy: {
       type: 'http',

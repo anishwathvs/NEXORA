@@ -96,11 +96,13 @@ the `API_PREFIX` (`/api`).
 
 | Contract | Responsibility |
 | --- | --- |
-| `CommitmentRegistry` | Source of truth for commitments and their activation events |
-| `EscrowManager` | Custody of ERC-20 funds, release/refund on approved execution |
-| `MockERC20` | Test token for local and Amoy testing |
+| `CommitmentRegistry` | Commitments, linked project ids, approver set and lifecycle; on-chain chain reaction via parent commitments |
+| `EscrowManager` | Custody of ERC-20 funds; release on an EIP-712 approver quorum, refund after cancellation or expiry |
+| `MockERC20` | Test token for local and Amoy testing (refuses other chains) |
 
-None are implemented or deployed in Phase 1.
+Implemented and tested in Phase 4, not yet deployed to Amoy. Events,
+approvals and the backend listener contract are specified in
+[blockchain-integration.md](blockchain-integration.md).
 
 ## Core business flow (Phase 2)
 
@@ -114,7 +116,10 @@ None are implemented or deployed in Phase 1.
 5. A downstream maintainer submits the migration PR (GitHub metadata stored).
 6. Authorised upstream/sponsor maintainers review it. At `requiredApprovals`
    the commitment is APPROVED and a PENDING execution is recorded.
-7. *(Phase 3)* The blockchain integration submits and confirms the execution.
+7. *(Next phase)* The backend relayer submits the approvers' EIP-712
+   signatures to `EscrowManager.release`. The chain listener then confirms
+   the execution through `ExecutionsService.markSubmitted` and
+   `markConfirmed`.
    The Chain Reaction Engine then emits MIGRATION_COMPLETED for the downstream
    project, triggering commitments of its own dependents.
 
@@ -130,3 +135,8 @@ the web client with wallet sign-in and hardened authentication (bound sign-in
 message, nonce expiry and replay protection, rate limiting, strict JWT
 verification, origin checks). Still not implemented: contracts, on-chain
 payment and confirmation, GitHub event ingestion, deployment.
+Phase 4 added the contracts (`CommitmentRegistry`, `EscrowManager`,
+`MockERC20`), their tests and checked deployment scripts; see
+[blockchain-integration.md](blockchain-integration.md). Still not implemented:
+the backend chain listener and relayer, wallet transactions in the web client,
+GitHub event ingestion, and any public deployment.
