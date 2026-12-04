@@ -161,6 +161,35 @@ export class GithubService {
     };
   }
 
+  /** The repository's most recent releases (newest first, up to 30). */
+  async listReleases(
+    owner: string,
+    repo: string,
+  ): Promise<FetchResult<ReleaseMetadata[]>> {
+    const result = await this.get<
+      {
+        tag_name: string;
+        draft: boolean;
+        prerelease: boolean;
+        published_at: string | null;
+        html_url: string;
+      }[]
+    >(`${this.repoPath(owner, repo)}/releases?per_page=30`);
+    if (!result.ok) return result;
+    if (!Array.isArray(result.data))
+      return { ok: false, error: 'GitHub returned an unexpected release list' };
+    return {
+      ok: true,
+      data: result.data.map((r) => ({
+        tagName: r.tag_name,
+        draft: Boolean(r.draft),
+        prerelease: Boolean(r.prerelease),
+        publishedAt: r.published_at,
+        htmlUrl: r.html_url,
+      })),
+    };
+  }
+
   /** A repository security advisory (GHSA) published by the repository. */
   async fetchAdvisory(
     owner: string,

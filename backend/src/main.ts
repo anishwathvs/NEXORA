@@ -9,7 +9,8 @@ import { serveStaticSite } from './common/http/static-site.js';
 import type { EnvironmentVariables } from './config/env.validation.js';
 
 async function bootstrap(): Promise<void> {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // rawBody: the GitHub webhook signature is checked over the exact bytes received.
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
   const config = app.get(ConfigService<EnvironmentVariables, true>);
 
   const prefix = config.get('API_PREFIX', { infer: true });

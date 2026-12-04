@@ -55,8 +55,9 @@ export const eventStatusMeta: Record<EventStatus, Entry> = {
 
 export const eventSourceMeta: Record<EventSource, Entry> = {
   MANUAL: { label: 'Manually registered', tone: 'warning', hint: 'Entered by a maintainer, not received from GitHub' },
-  GITHUB: { label: 'GitHub', tone: 'neutral' },
+  GITHUB: { label: 'GitHub', tone: 'neutral', hint: 'From a signed GitHub webhook or a GitHub URL; see the verification badge' },
   CHAIN_REACTION: { label: 'Chain reaction', tone: 'navy', hint: 'Emitted after a confirmed downstream migration' },
+  SIMULATED: { label: 'Simulated (demo)', tone: 'outline', hint: 'A demonstration event that did not happen; it never settles on-chain automatically' },
 }
 
 export const reviewStatusMeta: Record<PrReviewStatus, Entry> = {

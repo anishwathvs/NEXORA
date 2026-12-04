@@ -17,7 +17,7 @@ export type EventType =
   | 'MAINTAINER_ABANDONMENT'
   | 'MIGRATION_COMPLETED'
 export type Severity = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL'
-export type EventSource = 'MANUAL' | 'GITHUB' | 'CHAIN_REACTION'
+export type EventSource = 'MANUAL' | 'GITHUB' | 'CHAIN_REACTION' | 'SIMULATED'
 export type EventStatus = 'RECEIVED' | 'PROCESSING' | 'PROCESSED' | 'FAILED'
 export type CommitmentStatus =
   | 'DRAFT'
@@ -346,13 +346,28 @@ export interface CommitmentDetail extends CommitmentListItem {
 }
 
 export interface ConditionCheck {
-  condition: 'status' | 'upstream' | 'eventType' | 'minSeverity' | 'majorVersionBump' | 'fullFunding' | 'parentMilestone'
+  condition: 'status' | 'upstream' | 'eventType' | 'minSeverity' | 'majorVersionBump' | 'fullFunding' | 'parentMilestone' | 'versionImpact'
   passed: boolean
   detail: string
 }
 
+export interface ImpactedProject {
+  projectId: string
+  name: string
+  githubFullName: string
+  depth: number
+  /** Direct dependents: the version range they declared. */
+  versionRange?: string | null
+  /** Absent on events processed before version-aware impact existed. */
+  verdict?: 'AFFECTED' | 'UNAFFECTED' | 'UNKNOWN'
+  reason?: string
+  viaProjectId?: string
+}
+
 export interface ImpactSummary {
-  affectedProjects: { projectId: string; name: string; githubFullName: string; depth: number }[]
+  affectedProjects: ImpactedProject[]
+  /** Absent on events processed before version-aware impact existed. */
+  unaffectedProjects?: ImpactedProject[]
   evaluatedCommitments: { commitmentId: string; eligible: boolean; checks: ConditionCheck[] }[]
   triggeredCommitmentIds: string[]
 }
@@ -370,6 +385,7 @@ export interface NexoraEvent {
   previousVersion: string | null
   sourceUrl: string | null
   externalId: string | null
+  affectedRange: string | null
   registeredById: string | null
   sourceExecutionId: string | null
   occurredAt: string

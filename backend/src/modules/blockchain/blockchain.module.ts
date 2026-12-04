@@ -48,6 +48,6 @@ import { RegistrationVerifierService } from './registration-verifier.service.js'
     OnchainCommitmentsService,
     RegistrationVerifierService,
   ],
-  exports: [ChainListenerService, ChainRelayerService],
+  exports: [ChainListenerService, ChainRelayerService, EventVerificationService],
 })
 export class BlockchainModule {}

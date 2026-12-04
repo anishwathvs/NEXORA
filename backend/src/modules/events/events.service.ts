@@ -16,6 +16,11 @@ import {
 } from '../commitments/commitment-rules.js';
 import { CommitmentsService } from '../commitments/commitments.service.js';
 import { GraphService } from '../dependencies/graph.service.js';
+import {
+  assessVersionImpact,
+  type VersionImpact,
+  type VersionVerdict,
+} from '../dependencies/version-impact.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { ProjectAccessService } from '../projects/project-access.service.js';
 import { eventFingerprint } from './event-fingerprint.js';
@@ -24,13 +29,24 @@ import type { ListEventsDto, RegisterEventDto } from './events.dto.js';
 const MAX_PROPAGATION_DEPTH = 10;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+export interface ImpactedProject {
+  projectId: string;
+  name: string;
+  githubFullName: string;
+  depth: number;
+  /** Direct dependents: the range they declared for the event's project. */
+  versionRange?: string | null;
+  verdict: VersionVerdict;
+  reason: string;
+  /** Transitive dependents: the dependency they reach the event through. */
+  viaProjectId?: string;
+}
+
 export interface ImpactSummary {
-  affectedProjects: {
-    projectId: string;
-    name: string;
-    githubFullName: string;
-    depth: number;
-  }[];
+  /** Dependents the event affects (version-aware for direct dependents). */
+  affectedProjects: ImpactedProject[];
+  /** Dependents the event does not affect, with the reason. */
+  unaffectedProjects: ImpactedProject[];
   evaluatedCommitments: {
     commitmentId: string;
     eligible: boolean;
@@ -181,6 +197,7 @@ export class EventsService {
           entityId: eventId,
           metadata: {
             affectedProjects: summary.affectedProjects.length,
+            unaffectedProjects: summary.unaffectedProjects.length,
             triggeredCommitmentIds: summary.triggeredCommitmentIds,
           },
         });
@@ -207,6 +224,7 @@ export class EventsService {
       MAX_PROPAGATION_DEPTH,
       tx,
     );
+    const depthById = new Map(reachable.map((r) => [r.projectId, r.depth]));
     const projects = await tx.project.findMany({
       where: {
         id: { in: [event.projectId, ...reachable.map((r) => r.projectId)] },
@@ -215,12 +233,99 @@ export class EventsService {
     });
     const projectById = new Map(projects.map((p) => [p.id, p]));
     const source = projectById.get(event.projectId)!;
-    const affectedProjects = reachable.map((r) => ({
-      projectId: r.projectId,
-      name: projectById.get(r.projectId)?.name ?? '',
-      githubFullName: projectById.get(r.projectId)?.githubFullName ?? '',
-      depth: r.depth,
-    }));
+    // Every edge inside the reachable sub-graph, in one query.
+    const edges = await tx.dependency.findMany({
+      where: {
+        upstreamProjectId: {
+          in: [event.projectId, ...reachable.map((r) => r.projectId)],
+        },
+      },
+      select: {
+        upstreamProjectId: true,
+        downstreamProjectId: true,
+        versionRange: true,
+      },
+    });
+    const describe = (
+      projectId: string,
+      impact: Pick<VersionImpact, 'verdict' | 'reason'>,
+      extra: Partial<ImpactedProject> = {},
+    ): ImpactedProject => ({
+      projectId,
+      name: projectById.get(projectId)?.name ?? '',
+      githubFullName: projectById.get(projectId)?.githubFullName ?? '',
+      depth: depthById.get(projectId) ?? 1,
+      verdict: impact.verdict,
+      reason: impact.reason,
+      ...extra,
+    });
+
+    // Direct dependents: version-aware verdict from their declared range.
+    const directImpact = new Map<string, VersionImpact>();
+    const impacted = new Map<string, ImpactedProject>();
+    for (const e of edges.filter(
+      (x) => x.upstreamProjectId === event.projectId,
+    )) {
+      const impact = assessVersionImpact(e.versionRange, event);
+      directImpact.set(e.downstreamProjectId, impact);
+      impacted.set(
+        e.downstreamProjectId,
+        describe(e.downstreamProjectId, impact, {
+          versionRange: e.versionRange,
+        }),
+      );
+    }
+    // Transitive dependents: affected only through an affected project. A
+    // direct dependent its own range rules out is still affected when it also
+    // depends on an affected project.
+    const isAffected = (id: string) =>
+      impacted.get(id)?.verdict !== undefined &&
+      impacted.get(id)!.verdict !== 'UNAFFECTED';
+    const queue = [...directImpact]
+      .filter(([, i]) => i.affected)
+      .map(([id]) => id);
+    while (queue.length > 0) {
+      const from = queue.shift()!;
+      for (const e of edges) {
+        const id = e.downstreamProjectId;
+        if (
+          e.upstreamProjectId !== from ||
+          id === event.projectId ||
+          isAffected(id)
+        )
+          continue;
+        impacted.set(
+          id,
+          describe(
+            id,
+            {
+              verdict: 'AFFECTED',
+              reason: `Depends on ${projectById.get(from)?.name ?? 'an affected project'}, which is affected`,
+            },
+            {
+              viaProjectId: from,
+              versionRange: impacted.get(id)?.versionRange,
+            },
+          ),
+        );
+        queue.push(id);
+      }
+    }
+    for (const r of reachable)
+      if (!impacted.has(r.projectId))
+        impacted.set(
+          r.projectId,
+          describe(r.projectId, {
+            verdict: 'UNAFFECTED',
+            reason:
+              'Reaches the event only through projects it does not affect',
+          }),
+        );
+    const all = [...impacted.values()].sort(
+      (a, b) => a.depth - b.depth || a.name.localeCompare(b.name),
+    );
+    const affectedProjects = all.filter((p) => p.verdict !== 'UNAFFECTED');
+    const unaffectedProjects = all.filter((p) => p.verdict === 'UNAFFECTED');
 
     const candidates = await tx.commitment.findMany({
       where: { upstreamProjectId: event.projectId, status: 'ACTIVE' },
@@ -232,6 +337,15 @@ export class EventsService {
     const parentCheck = await this.parentMilestoneCheck(tx, event);
     for (const commitment of candidates) {
       const evaluation = evaluateCommitment(commitment, event);
+      const impact = directImpact.get(commitment.downstreamProjectId);
+      if (impact) {
+        evaluation.checks.push({
+          condition: 'versionImpact',
+          passed: impact.affected,
+          detail: impact.reason,
+        });
+        evaluation.eligible = evaluation.eligible && impact.affected;
+      }
       if (commitment.onchainParentId !== null && parentCheck) {
         // An on-chain child triggers only on its registered parent and parent
         // milestone, the rule CommitmentRegistry.triggerByParent enforces.
@@ -265,7 +379,7 @@ export class EventsService {
 
     // Notify maintainers of directly affected projects.
     const direct = affectedProjects
-      .filter((p) => p.depth === 1)
+      .filter((p) => directImpact.get(p.projectId)?.affected)
       .map((p) => p.projectId);
     if (direct.length > 0) {
       await this.notifications.notify(
@@ -296,6 +410,7 @@ export class EventsService {
 
     return {
       affectedProjects,
+      unaffectedProjects,
       evaluatedCommitments,
       triggeredCommitmentIds: triggered.map((c) => c.id),
     };
@@ -307,7 +422,8 @@ export class EventsService {
    * that the parent milestone it waits for (or every milestone) is released.
    */
   private async parentMilestoneCheck(tx: Db, event: Event) {
-    if (event.source !== 'CHAIN_REACTION' || !event.sourceExecutionId) return null;
+    if (event.source !== 'CHAIN_REACTION' || !event.sourceExecutionId)
+      return null;
     const execution = await tx.execution.findUnique({
       where: { id: event.sourceExecutionId },
       select: {
@@ -336,7 +452,8 @@ export class EventsService {
         return {
           condition: 'parentMilestone',
           passed: false,
-          detail: 'The event comes from a commitment other than the registered on-chain parent',
+          detail:
+            'The event comes from a commitment other than the registered on-chain parent',
         };
       const wanted = child.onchainParentMilestone ?? 0;
       if (wanted === 0) {

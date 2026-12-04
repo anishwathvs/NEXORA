@@ -102,10 +102,19 @@ describe('full-funding condition', () => {
     for (const fundingStatus of ['UNFUNDED', 'PARTIALLY_FUNDED'] as const) {
       const r = evaluateCommitment({ ...strict, fundingStatus }, event);
       expect(r.eligible).toBe(false);
-      expect(r.checks.at(-1)).toMatchObject({ condition: 'fullFunding', passed: false });
+      expect(r.checks.at(-1)).toMatchObject({
+        condition: 'fullFunding',
+        passed: false,
+      });
     }
-    expect(evaluateCommitment({ ...strict, fundingStatus: 'FUNDED' }, event).eligible).toBe(true);
-    expect(evaluateCommitment({ ...commitment, fundingStatus: 'UNFUNDED' }, event).eligible).toBe(true);
+    expect(
+      evaluateCommitment({ ...strict, fundingStatus: 'FUNDED' }, event)
+        .eligible,
+    ).toBe(true);
+    expect(
+      evaluateCommitment({ ...commitment, fundingStatus: 'UNFUNDED' }, event)
+        .eligible,
+    ).toBe(true);
   });
 });
 
@@ -136,10 +145,18 @@ describe('validateCommitmentTerms', () => {
     expect(validateCommitmentTerms(terms)).toEqual([]);
   });
 
+  it('lets a downstream project fund its own migration (reviewers stay independent)', () => {
+    expect(
+      validateCommitmentTerms({ ...terms, sponsorProjectId: 'app' }),
+    ).toEqual([]);
+  });
+
   it('reports each invalid rule', () => {
     expect(
       validateCommitmentTerms({ ...terms, downstreamProjectId: 'core' }),
-    ).toHaveLength(2);
+    ).toEqual([
+      'upstreamProjectId and downstreamProjectId must be different projects',
+    ]);
     expect(
       validateCommitmentTerms({
         ...terms,

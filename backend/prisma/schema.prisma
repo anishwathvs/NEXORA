@@ -74,9 +74,24 @@ enum Severity {
 }
 
 enum EventSource {
+  /// Registered by a maintainer, who vouches for it. Never verified.
   MANUAL
+  /// From GitHub: a signed webhook delivery or a GitHub URL; VERIFIED only
+  /// once the GitHub API confirms it.
   GITHUB
   CHAIN_REACTION
+  /// A demonstration event that did not happen. Never verified and never
+  /// triggers an on-chain settlement automatically.
+  SIMULATED
+}
+
+enum WebhookDeliveryStatus {
+  /// Turned into an event (new or already known).
+  PROCESSED
+  /// Authentic, but not an event NEXORA acts on (e.g. a draft release).
+  IGNORED
+  /// Authentic, but processing failed; a redelivery retries it.
+  FAILED
 }
 
 enum EventStatus {
@@ -279,13 +294,14 @@ model Project {
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 
-  owner                User          @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  owner                User              @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Restrict)
   maintainers          Maintainer[]
-  upstreamDependencies Dependency[]  @relation("DownstreamProject")
-  dependents           Dependency[]  @relation("UpstreamProject")
-  sponsoredCommitments Commitment[]  @relation("CommitmentSponsor")
-  upstreamCommitments  Commitment[]  @relation("CommitmentUpstream")
-  incomingCommitments  Commitment[]  @relation("CommitmentDownstream")
+  upstreamDependencies Dependency[]      @relation("DownstreamProject")
+  dependents           Dependency[]      @relation("UpstreamProject")
+  webhookDeliveries    WebhookDelivery[]
+  sponsoredCommitments Commitment[]      @relation("CommitmentSponsor")
+  upstreamCommitments  Commitment[]      @relation("CommitmentUpstream")
+  incomingCommitments  Commitment[]      @relation("CommitmentDownstream")
   events               Event[]
   migrations           MigrationPR[]
   approvals            Approval[]
@@ -489,6 +505,8 @@ model Event {
   previousVersion    String?                 @db.VarChar(64)
   sourceUrl          String?                 @db.VarChar(500)
   externalId         String?                 @db.VarChar(200)
+  /// Security advisories: the vulnerable version range, e.g. "<1.9.1".
+  affectedRange      String?                 @db.VarChar(200)
   /// sha256 of the event identity; unique to reject duplicates.
   fingerprint        String                  @unique @db.VarChar(64)
   registeredById     String?                 @db.Uuid
@@ -504,14 +522,43 @@ model Event {
   verificationDetail String?                 @db.VarChar(500)
   createdAt          DateTime                @default(now())
 
-  project              Project      @relation(fields: [projectId], references: [id], onDelete: Restrict)
-  registeredBy         User?        @relation(fields: [registeredById], references: [id], onDelete: SetNull)
-  sourceExecution      Execution?   @relation(fields: [sourceExecutionId], references: [id], onDelete: SetNull)
-  triggeredCommitments Commitment[] @relation("CommitmentTrigger")
+  project              Project           @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  registeredBy         User?             @relation(fields: [registeredById], references: [id], onDelete: SetNull)
+  sourceExecution      Execution?        @relation(fields: [sourceExecutionId], references: [id], onDelete: SetNull)
+  triggeredCommitments Commitment[]      @relation("CommitmentTrigger")
+  webhookDeliveries    WebhookDelivery[]
 
   @@index([projectId, type])
   @@index([status])
   @@index([occurredAt])
+}
+
+/// One authenticated GitHub webhook delivery (signature verified). Keyed by
+/// GitHub's delivery id so retries and replays are recognised; unsigned or
+/// mis-signed requests are rejected and never stored.
+model WebhookDelivery {
+  id                 String                @id @default(uuid()) @db.Uuid
+  /// X-GitHub-Delivery header.
+  deliveryId         String                @unique @db.VarChar(100)
+  /// X-GitHub-Event header, e.g. "release".
+  eventName          String                @db.VarChar(50)
+  action             String?               @db.VarChar(50)
+  projectId          String                @db.Uuid
+  repositoryFullName String                @db.VarChar(200)
+  repositoryId       BigInt?
+  status             WebhookDeliveryStatus
+  detail             String?               @db.VarChar(500)
+  /// sha256 of the raw body, to tell a replay from a changed redelivery.
+  payloadSha256      String                @db.VarChar(64)
+  eventId            String?               @db.Uuid
+  attempts           Int                   @default(1)
+  receivedAt         DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  event   Event?  @relation(fields: [eventId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, receivedAt])
 }
 
 // ─── Migration evidence ─────────────────────────────────────────────────────
@@ -691,25 +738,25 @@ model ChainSyncState {
 /// Transactions the backend itself sends (oracle trigger, chain reaction,
 /// relayed release, test-token faucet), tracked until a final receipt.
 model ChainTransaction {
-  id            String                 @id @default(uuid()) @db.Uuid
-  chainId       Int
-  kind          ChainTransactionKind
-  status        ChainTransactionStatus @default(PENDING)
-  fromAddress   String                 @db.VarChar(42)
-  toAddress     String                 @db.VarChar(42)
-  txHash        String?                @unique @db.VarChar(66)
-  blockNumber   BigInt?
-  commitmentId  String?                @db.Uuid
-  executionId   String?                @db.Uuid
-  eventId       String?                @db.Uuid
+  id             String                 @id @default(uuid()) @db.Uuid
+  chainId        Int
+  kind           ChainTransactionKind
+  status         ChainTransactionStatus @default(PENDING)
+  fromAddress    String                 @db.VarChar(42)
+  toAddress      String                 @db.VarChar(42)
+  txHash         String?                @unique @db.VarChar(66)
+  blockNumber    BigInt?
+  commitmentId   String?                @db.Uuid
+  executionId    String?                @db.Uuid
+  eventId        String?                @db.Uuid
   /// Milestone a RELEASE or EXPIRE_MILESTONE transaction settles.
   milestoneIndex Int?
-  requestedById String?                @db.Uuid
-  error         String?                @db.VarChar(1000)
-  submittedAt   DateTime?
-  confirmedAt   DateTime?
-  createdAt     DateTime               @default(now())
-  updatedAt     DateTime               @updatedAt
+  requestedById  String?                @db.Uuid
+  error          String?                @db.VarChar(1000)
+  submittedAt    DateTime?
+  confirmedAt    DateTime?
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
 
   commitment  Commitment? @relation(fields: [commitmentId], references: [id], onDelete: Restrict)
   execution   Execution?  @relation(fields: [executionId], references: [id], onDelete: SetNull)

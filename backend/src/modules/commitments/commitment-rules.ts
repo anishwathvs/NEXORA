@@ -94,7 +94,8 @@ export interface ConditionCheck {
     | 'minSeverity'
     | 'majorVersionBump'
     | 'fullFunding'
-    | 'parentMilestone';
+    | 'parentMilestone'
+    | 'versionImpact';
   passed: boolean;
   detail: string;
 }
@@ -219,9 +220,10 @@ export function validateCommitmentTerms(terms: CommitmentTerms): string[] {
       'upstreamProjectId and downstreamProjectId must be different projects',
     );
   }
-  if (terms.sponsorProjectId === terms.downstreamProjectId) {
-    errors.push('the downstream project cannot sponsor its own migration');
-  }
+  // A downstream project may fund its own migration (PS-BLK-01: "Project B
+  // creates a commitment and deposits funds"). That is not self-dealing:
+  // reviewers are never maintainers of the downstream project (see
+  // ApprovalsService.authorizeReviewer), so the upstream maintainers approve.
   if (
     terms.requireMajorVersionBump &&
     !VERSIONED_EVENTS.includes(terms.triggerEventType)

@@ -23,6 +23,12 @@ export interface EnvironmentVariables {
   GITHUB_API_URL: string;
   GITHUB_TOKEN?: string;
   GITHUB_TIMEOUT_MS: number;
+  /**
+   * Master secret for GitHub webhooks. Each project's webhook secret is
+   * derived from it, so one project's maintainers cannot sign another's
+   * deliveries. Unset: the webhook endpoint answers 503.
+   */
+  GITHUB_WEBHOOK_SECRET?: string;
   RISK_EVENT_WINDOW_DAYS: number;
   AUTH_DOMAIN: string;
   AUTH_URI: string;
@@ -312,6 +318,11 @@ export function validateEnv(
     throw new Error(`AUTH_URI must be an absolute URL (received "${authUri}")`);
   }
 
+  const webhookSecret = optionalString(config.GITHUB_WEBHOOK_SECRET);
+  if (webhookSecret !== undefined && webhookSecret.length < 32)
+    throw new Error(
+      'GITHUB_WEBHOOK_SECRET must be a random string of at least 32 characters',
+    );
   const jwtSecret = optionalString(config.JWT_SECRET);
   if (!jwtSecret || jwtSecret.length < 32) {
     throw new Error(
@@ -362,6 +373,7 @@ export function validateEnv(
       'GITHUB_TIMEOUT_MS',
       5000,
     ),
+    GITHUB_WEBHOOK_SECRET: webhookSecret,
     RISK_EVENT_WINDOW_DAYS: parsePositiveInt(
       config.RISK_EVENT_WINDOW_DAYS,
       'RISK_EVENT_WINDOW_DAYS',

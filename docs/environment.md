@@ -50,6 +50,7 @@ server with a clear error.
 | `GITHUB_API_URL` | no | `https://api.github.com` | GitHub REST API base URL |
 | `GITHUB_TOKEN` | no | — | GitHub token (rate limits, private repositories) |
 | `GITHUB_TIMEOUT_MS` | no | `5000` | Timeout for GitHub API calls |
+| `GITHUB_WEBHOOK_SECRET` | no | — | Master secret (≥ 32 characters, a Secret Manager secret in production) for GitHub webhooks. Each project's webhook secret is derived from it. Unset: `POST /webhooks/github` answers 503 |
 | `RISK_EVENT_WINDOW_DAYS` | no | `90` | Incident look-back window for the Risk Radar |
 | `CHAIN_ID` | no | `80002` | Chain id for sign-in messages and the Blockchain module |
 | `BLOCKCHAIN_ENABLED` | no | `false` | Enables the chain checks, listener, oracle, relayer and faucet |

@@ -88,7 +88,27 @@ MIGRATION_SUBMITTED → EXPIRED`; `DRAFT / ACTIVE → CANCELLED`.
 | POST | `/events` | maintainer of `projectId` | Register `RELEASE`, `BREAKING_CHANGE`, `SECURITY_ADVISORY`, `DEPRECATION` or `MAINTAINER_ABANDONMENT`; duplicates (same `externalId`, else `version`, else title) → 409 with `existingEventId`. `process: true` processes immediately |
 | GET | `/events` | user | `projectId`, `type`, `status` |
 | GET | `/events/:id` | user | With `impactSummary` and triggered commitments |
-| POST | `/events/:id/process` | maintainer | Runs once: affected downstream projects (transitive), condition checks for every ACTIVE commitment, triggers eligible ones. Re-processing → 409 |
+| POST | `/events/:id/process` | maintainer | Runs once: affected downstream projects (transitive, version-aware), condition checks for every ACTIVE commitment, triggers eligible ones. Re-processing → 409 |
+
+`source` is `MANUAL` (a maintainer vouches for it), `GITHUB` (verified with
+the GitHub API before it can settle on-chain), `SIMULATED` (a labelled
+demonstration event: never verified, never settles on-chain automatically) or
+`CHAIN_REACTION` (system). Security advisories may carry `affectedRange`, the
+vulnerable versions.
+
+`impactSummary.affectedProjects` and `impactSummary.unaffectedProjects` list
+every dependent with `verdict` (`AFFECTED`, `UNAFFECTED`, `UNKNOWN` = assumed
+affected), the `reason`, the declared `versionRange` (direct dependents) or
+`viaProjectId` (transitive). A commitment whose downstream project is not
+affected fails the `versionImpact` check and is not triggered. Rules:
+`docs/event-adapter.md`.
+
+## GitHub event adapter
+
+| Method | Path | Access | Description |
+| --- | --- | --- | --- |
+| POST | `/webhooks/github` | public, **signed** | GitHub webhook receiver (`release`, `repository_advisory`, `ping`). Requires `X-Hub-Signature-256` made with the repository's project secret, `X-GitHub-Event`, `X-GitHub-Delivery` and JSON. 202 `{ status: processed\|ignored\|duplicate\|pong, eventId, detail }`; 401 bad/missing signature; 404 repository not registered; 400 malformed; 409 delivery id reused with another body; 415 not JSON; 503 webhooks not configured; 500 processing failed (stored as FAILED, retried on redelivery) |
+| GET | `/projects/:id/webhook` | maintainer | Payload path, content type, events, the project's webhook secret and the last 20 deliveries |
 
 ## Migration evidence & approvals
 

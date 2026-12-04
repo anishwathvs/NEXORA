@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
+import { WebhookCard } from './WebhookCard'
 import { MutationError } from '../../components/MutationError'
 import { QueryView } from '../../components/QueryView'
 import {
@@ -52,7 +53,8 @@ function ProjectView({ project }: { project: ProjectDetail }) {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const { refreshUser } = useAuth()
-  const canManage = useCanManage(project.id) && project.status === 'ACTIVE'
+  const isMaintainer = useCanManage(project.id)
+  const canManage = isMaintainer && project.status === 'ACTIVE'
   const isOwner = useCanManage(project.id, { ownerOnly: true })
   const [editing, setEditing] = useState(false)
   const [archiving, setArchiving] = useState(false)
@@ -156,6 +158,7 @@ function ProjectView({ project }: { project: ProjectDetail }) {
         <div className="space-y-6">
           <MaintainersCard project={project} isOwner={isOwner && project.status === 'ACTIVE'} />
           <ProjectEventsCard projectId={project.id} canManage={canManage} />
+          {isMaintainer ? <WebhookCard projectId={project.id} repository={project.githubFullName} /> : null}
         </div>
       </div>
 

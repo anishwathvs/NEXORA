@@ -41,14 +41,16 @@ export function RegisterEventDialog({ open, onClose, projectId }: { open: boolea
     previousVersion: '',
     sourceUrl: '',
     externalId: '',
+    affectedRange: '',
     fromGithub: false,
+    simulated: false,
     process: true,
   })
   const [err, setErr] = useState<string | null>(null)
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }))
   // Only a GitHub URL can be checked against GitHub; the server does the check.
   const githubUrl = /^https:\/\/github\.com\//i.test(f.sourceUrl.trim())
-  const fromGithub = githubUrl && f.fromGithub
+  const fromGithub = githubUrl && f.fromGithub && !f.simulated
 
   const register = useMutation({
     mutationFn: (body: RegisterEventBody) => eventsApi.register(body),
@@ -87,7 +89,8 @@ export function RegisterEventDialog({ open, onClose, projectId }: { open: boolea
       previousVersion: versioned ? opt(f.previousVersion) : undefined,
       sourceUrl: opt(f.sourceUrl),
       externalId: opt(f.externalId),
-      source: fromGithub ? 'GITHUB' : 'MANUAL',
+      affectedRange: f.type === 'SECURITY_ADVISORY' ? opt(f.affectedRange) : undefined,
+      source: f.simulated ? 'SIMULATED' : fromGithub ? 'GITHUB' : 'MANUAL',
       process: f.process,
     })
   }
@@ -95,7 +98,11 @@ export function RegisterEventDialog({ open, onClose, projectId }: { open: boolea
   return (
     <Dialog open={open} onClose={onClose} title="Register event" width="max-w-2xl">
       <form onSubmit={submit} className="space-y-4" noValidate>
-        {fromGithub ? (
+        {f.simulated ? (
+          <Alert tone="warning" title="Simulated demonstration event">
+            This creates an event that did not happen, for a reproducible demonstration. It is labelled "Simulated (demo)" everywhere, is never verified and never settles on-chain automatically; processing it can still trigger commitments off-chain.
+          </Alert>
+        ) : fromGithub ? (
           <Alert tone="info" title="GitHub event, verified by the server">
             NEXORA fetches the release or advisory at the source URL from GitHub and checks that it belongs to the project's repository and matches the versions or severity below. Until that check passes the event is shown as unverified, and only a verified event can trigger an on-chain settlement.
           </Alert>
@@ -151,6 +158,11 @@ export function RegisterEventDialog({ open, onClose, projectId }: { open: boolea
             <Field label="New version">{(p) => <Input {...p} value={f.version} onChange={(e) => set('version', e.target.value)} placeholder="2.0.0" />}</Field>
           </div>
         ) : null}
+        {f.type === 'SECURITY_ADVISORY' ? (
+          <Field label="Vulnerable versions" hint={'Semver range, e.g. "<1.9.1". Dependents whose range does not overlap it are reported as not affected.'}>
+            {(p) => <Input {...p} value={f.affectedRange} onChange={(e) => set('affectedRange', e.target.value)} maxLength={200} placeholder="<1.9.1" />}
+          </Field>
+        ) : null}
         <Field label="Description">{(p) => <Textarea {...p} value={f.description} onChange={(e) => set('description', e.target.value)} maxLength={5000} />}</Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Source URL">{(p) => <Input {...p} value={f.sourceUrl} onChange={(e) => set('sourceUrl', e.target.value)} placeholder="https://github.com/…/releases/tag/v2.0.0" />}</Field>
@@ -158,7 +170,13 @@ export function RegisterEventDialog({ open, onClose, projectId }: { open: boolea
             {(p) => <Input {...p} value={f.externalId} onChange={(e) => set('externalId', e.target.value)} placeholder="GHSA-xxxx or release id" />}
           </Field>
         </div>
-        {githubUrl ? (
+        <Checkbox
+          label="Simulated demonstration event"
+          description="Label this event as a simulation that did not happen."
+          checked={f.simulated}
+          onChange={(c) => set('simulated', c)}
+        />
+        {githubUrl && !f.simulated ? (
           <Checkbox
             label="Verify against GitHub"
             description="Record this as a GitHub event. The server confirms the release or advisory with the GitHub API before it counts as verified."

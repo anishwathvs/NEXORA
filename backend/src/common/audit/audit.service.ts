@@ -21,7 +21,8 @@ export interface AuditEntry {
     | 'ProcessedLog'
     | 'ChainTransaction'
     | 'ReleaseSignature'
-    | 'ContractDeployment';
+    | 'ContractDeployment'
+    | 'WebhookDelivery';
   entityId: string;
   metadata?: Prisma.InputJsonValue;
 }

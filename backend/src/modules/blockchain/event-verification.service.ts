@@ -27,7 +27,7 @@ const normalizeVersion = (v: string) => v.trim().replace(/^v(?=\d)/i, '');
  * the release, advisory or archived repository named by its sourceUrl, in
  * the event's own project repository.
  *
- * - MANUAL events are never verified (the sponsor can trigger from their wallet).
+ * - MANUAL and SIMULATED events are never verified (the sponsor can trigger from their wallet).
  * - CHAIN_REACTION events are verified when their source execution's milestone
  *   payment was settled on-chain (FundsReleased recorded by the listener).
  * - Transient failures (network, rate limits) leave the event UNVERIFIED and
@@ -97,6 +97,12 @@ export class EventVerificationService {
           status: 'UNVERIFIED',
           detail:
             'Manual events are not verified and never trigger payments automatically',
+        };
+      case 'SIMULATED':
+        return {
+          status: 'UNVERIFIED',
+          detail:
+            'Simulated events are demonstrations: never verified and never trigger payments automatically',
         };
       case 'CHAIN_REACTION':
         return this.checkChainReaction(event);

@@ -23,7 +23,14 @@ export const registerEventSchema = z
       .max(500)
       .optional(),
     externalId: z.string().trim().min(1).max(200).optional(),
-    source: z.enum(['MANUAL', 'GITHUB']).default('MANUAL'),
+    /** Security advisories: the vulnerable versions, e.g. "<1.9.1". */
+    affectedRange: z.string().trim().min(1).max(200).optional(),
+    /**
+     * MANUAL: a maintainer vouches for a real event. GITHUB: has a GitHub
+     * URL to verify. SIMULATED: a labelled demonstration event that never
+     * settles on-chain automatically.
+     */
+    source: z.enum(['MANUAL', 'GITHUB', 'SIMULATED']).default('MANUAL'),
     occurredAt: z.coerce
       .date()
       .refine(

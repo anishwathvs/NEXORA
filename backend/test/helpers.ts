@@ -40,6 +40,15 @@ export class FakeGithubService {
     return this.found(this.releases.get(`${owner}/${repo}@${tag}`.toLowerCase()));
   }
 
+  async listReleases(owner: string, repo: string): Promise<FetchResult<ReleaseMetadata[]>> {
+    this.calls += 1;
+    const prefix = `${owner}/${repo}@`.toLowerCase();
+    return {
+      ok: true,
+      data: [...this.releases].filter(([k]) => k.startsWith(prefix)).map(([, v]) => v),
+    };
+  }
+
   async fetchAdvisory(owner: string, repo: string, ghsaId: string) {
     return this.found(this.advisories.get(`${owner}/${repo}#${ghsaId}`.toLowerCase()));
   }
@@ -70,7 +79,7 @@ export async function createTestApp() {
     .overrideProvider(GithubService)
     .useValue(github)
     .compile();
-  const app = moduleRef.createNestApplication<INestApplication<App>>();
+  const app = moduleRef.createNestApplication<INestApplication<App>>({ rawBody: true });
   app.setGlobalPrefix('api');
   applyHttpSecurity(app, { CORS_ORIGINS: ['http://localhost:5173'], TRUST_PROXY: false });
   await app.init();

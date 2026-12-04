@@ -22,7 +22,7 @@ import {
 import { chainApi } from '../../lib/api/chain'
 import { eventsApi } from '../../lib/api/events'
 import { queryKeys } from '../../lib/api/queryKeys'
-import type { EventDetail } from '../../lib/api/types'
+import type { EventDetail, ImpactedProject } from '../../lib/api/types'
 import { useCanManage } from '../../lib/auth/context'
 import { formatDateTime, humanize } from '../../lib/format'
 import { useDocumentTitle } from '../../lib/hooks'
@@ -81,6 +81,14 @@ function EventView({ e }: { e: EventDetail }) {
         <Alert tone="warning" className="mb-6" title="Manually registered">
           This event was declared by a maintainer through NEXORA, not received from GitHub.
         </Alert>
+      ) : e.source === 'SIMULATED' ? (
+        <Alert tone="warning" className="mb-6" title="Simulated demonstration event">
+          This event did not happen. It was created to demonstrate NEXORA; it is never verified and never settles on-chain automatically.
+        </Alert>
+      ) : e.source === 'GITHUB' && !e.registeredById ? (
+        <Alert tone="info" className="mb-6" title="Received from a signed GitHub webhook">
+          GitHub delivered this event to NEXORA with a valid signature for {e.project.githubFullName}. It is marked verified only once the GitHub API also confirms it.
+        </Alert>
       ) : null}
       <MutationError error={process.error} />
       {e.processingError ? (
@@ -100,22 +108,19 @@ function EventView({ e }: { e: EventDetail }) {
                 <div>
                   <h3 className="mb-2 text-[13px] font-semibold text-ink">Affected projects ({impact.affectedProjects.length})</h3>
                   {impact.affectedProjects.length === 0 ? (
-                    <p className="text-[13px] text-ink-muted">No project depends on {e.project.name}.</p>
+                    <p className="text-[13px] text-ink-muted">
+                      {impact.unaffectedProjects?.length ? 'No dependent is affected by this event.' : `No project depends on ${e.project.name}.`}
+                    </p>
                   ) : (
-                    <ul className="flex flex-wrap gap-2">
-                      {[...impact.affectedProjects]
-                        .sort((a, b) => a.depth - b.depth)
-                        .map((p) => (
-                          <li key={p.projectId}>
-                            <Link to={`/projects/${p.projectId}`} className="inline-flex items-center gap-2 rounded-lg border border-line px-3 py-1.5 text-[13px] hover:border-primary-300 hover:bg-primary-50">
-                              {p.name}
-                              <Badge tone={p.depth === 1 ? 'blue' : 'outline'}>{p.depth === 1 ? 'direct' : `depth ${p.depth}`}</Badge>
-                            </Link>
-                          </li>
-                        ))}
-                    </ul>
+                    <ImpactList projects={impact.affectedProjects} />
                   )}
                 </div>
+                {impact.unaffectedProjects?.length ? (
+                  <div>
+                    <h3 className="mb-2 text-[13px] font-semibold text-ink">Not affected ({impact.unaffectedProjects.length})</h3>
+                    <ImpactList projects={impact.unaffectedProjects} />
+                  </div>
+                ) : null}
                 <div>
                   <h3 className="mb-2 text-[13px] font-semibold text-ink">Evaluated commitments ({impact.evaluatedCommitments.length})</h3>
                   {impact.evaluatedCommitments.length === 0 ? (
@@ -214,5 +219,34 @@ function VerificationPanel({ e, canVerify }: { e: EventDetail; canVerify: boolea
       </Alert>
       <MutationError error={verify.error} />
     </div>
+  )
+}
+
+/** Dependents with the version-aware reason they are (or are not) affected. */
+function ImpactList({ projects }: { projects: ImpactedProject[] }) {
+  return (
+    <ul className="divide-y divide-line rounded-lg border border-line">
+      {[...projects]
+        .sort((a, b) => a.depth - b.depth || a.name.localeCompare(b.name))
+        .map((p) => (
+          <li key={p.projectId} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 px-3.5 py-2.5 text-[13px]">
+            <div className="min-w-0">
+              <Link to={`/projects/${p.projectId}`} className="font-medium text-primary-700 underline underline-offset-2 hover:decoration-2">
+                {p.name}
+              </Link>
+              {p.reason ? <p className="mt-0.5 text-xs text-ink-muted">{p.reason}</p> : null}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {p.versionRange ? <Badge tone="outline">range {p.versionRange}</Badge> : null}
+              <Badge tone={p.depth === 1 ? 'blue' : 'outline'}>{p.depth === 1 ? 'direct' : `depth ${p.depth}`}</Badge>
+              {p.verdict ? (
+                <Badge tone={p.verdict === 'AFFECTED' ? 'danger' : p.verdict === 'UNKNOWN' ? 'warning' : 'success'}>
+                  {p.verdict === 'AFFECTED' ? 'Affected' : p.verdict === 'UNKNOWN' ? 'Assumed affected' : 'Not affected'}
+                </Badge>
+              ) : null}
+            </div>
+          </li>
+        ))}
+    </ul>
   )
 }

@@ -19,6 +19,8 @@ export default defineConfig({
       CORS_ORIGINS: 'http://localhost:5173',
       // High enough for the suites; the rate-limit suite builds its own app.
       AUTH_RATE_LIMIT_PER_MINUTE: '1000',
+      // Test-only master secret for GitHub webhook signatures.
+      GITHUB_WEBHOOK_SECRET: 'e2e-webhook-master-0123456789abcdef0123456789',
     },
     // Suites share one database; run files one at a time.
     fileParallelism: false,

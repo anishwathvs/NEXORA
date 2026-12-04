@@ -5,6 +5,7 @@ export const queryKeys = {
     all: ['projects'] as const,
     list: (q: object) => ['projects', 'list', q] as const,
     detail: (id: string) => ['projects', 'detail', id] as const,
+    webhook: (id: string) => ['projects', 'webhook', id] as const,
   },
   dependencies: {
     all: ['dependencies'] as const,

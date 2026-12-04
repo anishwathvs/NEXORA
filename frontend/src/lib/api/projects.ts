@@ -39,4 +39,26 @@ export const projectsApi = {
     http.post<Maintainer>(`/projects/${id}/maintainers`, { walletAddress }),
   removeMaintainer: (id: string, userId: string) =>
     http.delete<{ removed: true }>(`/projects/${id}/maintainers/${userId}`),
+  webhook: (id: string) => http.get<WebhookSettings>(`/projects/${id}/webhook`),
+}
+
+export interface WebhookDeliveryItem {
+  deliveryId: string
+  eventName: string
+  action: string | null
+  status: 'PROCESSED' | 'IGNORED' | 'FAILED'
+  detail: string | null
+  eventId: string | null
+  attempts: number
+  receivedAt: string
+}
+
+/** GitHub webhook settings for a project's repository (maintainers only). */
+export interface WebhookSettings {
+  enabled: boolean
+  path: string
+  contentType: string
+  events: string[]
+  secret: string | null
+  deliveries: WebhookDeliveryItem[]
 }
