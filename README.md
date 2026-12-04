@@ -3,11 +3,14 @@
 NEXORA is an event-driven blockchain protocol that coordinates economic
 commitments between open-source projects when upstream dependency events occur.
 
-> **Status: Phase 2 — database & core backend.** The PostgreSQL data model,
-> authenticated REST API and core business logic (commitments, events, migration
-> evidence, approvals, risk radar, what-if simulator, chain reaction engine) are
-> implemented and tested. Smart contracts, on-chain payment and the frontend
-> screens for these features are not built yet; nothing is deployed.
+> **Status: Phase 3 — web client.** The PostgreSQL data model, authenticated
+> REST API, core business logic (commitments, events, migration evidence,
+> approvals, risk radar, what-if simulator, chain reaction engine) and the web
+> client for all of it, with MetaMask sign-in, are implemented and tested.
+> Smart contracts and on-chain payment are not built yet: escrow deposits can
+> be recorded but nothing confirms them on-chain, so no commitment shows as
+> funded and no settlement completes. Events are registered manually (no GitHub
+> ingestion yet). Nothing is deployed.
 
 ## Stack
 
@@ -18,7 +21,7 @@ commitments between open-source projects when upstream dependency events occur.
 | Database | PostgreSQL, Prisma 7 (`@prisma/adapter-pg`) |
 | Blockchain | Solidity 0.8.28, Hardhat 3, ethers v6, mocha/chai |
 | Network | Polygon Amoy (chain id 80002) |
-| Planned | MetaMask + ethers (wallet), React Flow (dependency graph) — added with the features that use them |
+| Web client | TanStack Query 5, React Flow (`@xyflow/react`), MetaMask (EIP-1193), Vitest + Testing Library |
 
 ## Repository layout
 
@@ -37,7 +40,7 @@ tests). The root `package.json` only orchestrates them.
 
 - Node.js **22+** and npm 10+ (`.nvmrc` pins 22)
 - PostgreSQL 14+ — only needed for database work; the API boots without it
-- MetaMask — not needed yet
+- MetaMask (or another EIP-1193 browser wallet) to sign in to the web client
 - Network access to `registry.npmjs.org` and, for Hardhat, `binaries.soliditylang.org`
   (the Solidity compiler is downloaded on first build)
 
@@ -86,8 +89,9 @@ npm run dev:backend    # backend only
 npm run chain:node     # local Hardhat JSON-RPC node (http://127.0.0.1:8545)
 ```
 
-The Vite dev server proxies `/api` to the backend, and the dashboard shows live
-API and database status from `GET /api/health`.
+The Vite dev server proxies `/api` to the backend. Open
+**http://localhost:5173**: sign-in is only accepted from origins listed in the
+backend's `CORS_ORIGINS`.
 
 ## Root scripts
 
@@ -98,7 +102,7 @@ API and database status from `GET /api/health`.
 | `dev`, `dev:frontend`, `dev:backend` | Dev servers |
 | `chain:node` | Hardhat node |
 | `build` (`build:frontend`, `build:backend`, `build:contracts`) | Production builds / compile |
-| `test` (`test:backend`, `test:contracts`) | Backend unit + e2e, Hardhat tests |
+| `test` (`test:frontend`, `test:backend`, `test:contracts`) | Frontend unit/component, backend unit + e2e, Hardhat tests |
 | `lint`, `typecheck` | Oxlint / TypeScript across packages |
 | `db:generate`, `db:validate`, `db:migrate`, `db:deploy`, `db:studio` | Prisma commands (backend) |
 

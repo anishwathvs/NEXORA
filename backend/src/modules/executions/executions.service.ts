@@ -125,7 +125,23 @@ export class ExecutionsService {
       where: { id },
       include: {
         commitment: true,
-        migrationPr: { include: { approvals: true } },
+        migrationPr: {
+          include: {
+            approvals: {
+              orderBy: { createdAt: 'asc' },
+              include: {
+                approver: {
+                  select: {
+                    id: true,
+                    walletAddress: true,
+                    displayName: true,
+                    githubUsername: true,
+                  },
+                },
+              },
+            },
+          },
+        },
         reactionEvents: {
           select: {
             id: true,

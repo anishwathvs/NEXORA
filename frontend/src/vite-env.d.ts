@@ -7,6 +7,8 @@ interface ImportMetaEnv {
   readonly VITE_DEV_API_PROXY_TARGET?: string
   /** Chain id of the target network. Polygon Amoy is 80002. */
   readonly VITE_CHAIN_ID?: string
+  /** Block explorer base URL used for transaction links. */
+  readonly VITE_EXPLORER_URL?: string
 }
 
 interface ImportMeta {

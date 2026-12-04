@@ -20,6 +20,11 @@ Only `VITE_*` variables are exposed to the browser, so never put secrets here.
 | `VITE_API_BASE_URL` | `/api` | Base URL of the REST API |
 | `VITE_DEV_API_PROXY_TARGET` | `http://localhost:4000` | Vite dev-server proxy target for `/api` |
 | `VITE_CHAIN_ID` | `80002` | Target chain id (Polygon Amoy) |
+| `VITE_EXPLORER_URL` | `https://amoy.polygonscan.com` | Block explorer for transaction and address links |
+
+Open the app on an origin listed in the backend's `CORS_ORIGINS` (by default
+`http://localhost:5173`, not `127.0.0.1`): wallet sign-in from any other
+origin is refused with 403.
 
 ## Backend — `backend/.env`
 

@@ -29,23 +29,28 @@ through explicit interfaces:
              Polygon Amoy (CommitmentRegistry, EscrowManager)
 ```
 
-## Frontend modules
+## Frontend screens
 
-Registered in `frontend/src/app/modules.ts`; routes and navigation are generated
-from that list. All except the Dashboard are placeholders in Phase 1.
+Routes are declared in `frontend/src/app/router.tsx` (one lazily loaded chunk
+per screen) and navigation in `frontend/src/app/navigation.ts`. Every screen
+reads and writes the REST API through the typed client in
+`frontend/src/lib/api/`; see [frontend/README.md](../frontend/README.md).
 
-| Module | Route | Purpose |
+| Screen | Route | Purpose |
 | --- | --- | --- |
-| Dashboard | `/` | System status, overview |
-| Project Registry | `/projects` | Register projects, repos, maintainers, wallets |
-| Dependency Graph | `/dependency-graph` | Upstream/downstream graph (React Flow) |
-| Commitment Studio | `/commitments` | Author event-triggered commitments |
-| Escrow Manager | `/escrow` | Fund / release escrow |
-| Event Monitor | `/events` | Ingested upstream events |
-| Migration Workspace | `/migrations` | Downstream migration work items |
-| Maintainer Review | `/reviews` | Approve completed migrations |
-| Execution Explorer | `/executions` | Executions and on-chain transactions |
-| Incident Simulator | `/simulator` | Preview an incident's chain reaction |
+| Dashboard | `/` | Live registry figures from `GET /overview`, own risk and commitments |
+| Project Registry | `/projects` | Register projects, maintainers, dependencies |
+| Dependency Graph | `/graph` | Upstream/downstream graph (React Flow) with risk and coverage |
+| Commitment Studio | `/commitments` | WHEN / IF / THEN commitments, lifecycle, funding records |
+| Risk Radar | `/risk` | Backend risk score and its factors |
+| What-if Simulator | `/simulator` | Read-only preview of an incident's impact and chain reaction |
+| Event Monitor | `/events` | Manually registered upstream events and their processing |
+| Migration Workspace | `/migrations` | Triggered tasks and migration PR evidence |
+| Maintainer Review | `/reviews` | Approve or reject migrations the backend lets you review |
+| Execution Explorer | `/executions` | Settlements: pending, submitted, confirmed |
+
+Escrow funding is shown inside the commitment and execution screens; there is
+no separate escrow screen until the contracts exist.
 
 ## Backend modules
 
@@ -120,6 +125,8 @@ machine + compare-and-set update + audit entry).
 
 Implemented: tooling, configuration, design system, navigation shell, module
 skeletons, health check (API + database), toolchain tests.
-Phase 2 added the data model, REST API and business logic above. Still not
-implemented: contracts, on-chain payment and confirmation, wallet connection in
-the frontend, deployment.
+Phase 2 added the data model, REST API and business logic above. Phase 3 added
+the web client with wallet sign-in and hardened authentication (bound sign-in
+message, nonce expiry and replay protection, rate limiting, strict JWT
+verification, origin checks). Still not implemented: contracts, on-chain
+payment and confirmation, GitHub event ingestion, deployment.

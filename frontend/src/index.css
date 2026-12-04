@@ -1,72 +1,107 @@
 @import 'tailwindcss';
 
 /*
- * NEXORA design tokens.
- * Every colour, font and radius used by the UI is defined here and consumed
- * through Tailwind utilities (bg-surface, text-fg-muted, border-line, ...).
+ * NEXORA design tokens — enterprise white & blue.
+ * Every colour, font, radius and shadow used by the UI is defined here and
+ * consumed through Tailwind utilities (bg-surface, text-ink-muted, ...).
  */
 @theme {
-  /* Navy scale — backgrounds and surfaces */
-  --color-navy-950: #060a16;
-  --color-navy-900: #0a1022;
-  --color-navy-850: #0d152b;
-  --color-navy-800: #111b36;
-  --color-navy-700: #1a2648;
-  --color-navy-600: #27365f;
-  --color-navy-500: #3a4b7a;
-
-  /* Semantic surfaces */
-  --color-canvas: var(--color-navy-950);
-  --color-surface: var(--color-navy-900);
-  --color-surface-raised: var(--color-navy-850);
-  --color-surface-hover: var(--color-navy-800);
-  --color-line: var(--color-navy-700);
-  --color-line-strong: var(--color-navy-600);
-
-  /* Typography */
-  --color-fg: #ffffff;
-  --color-fg-muted: #a9b4cc;
-  --color-fg-subtle: #6f7c99;
-
-  /* Accents */
+  /* Brand */
+  --color-primary-50: #eff6ff;
+  --color-primary-100: #dbeafe;
+  --color-primary-200: #bfdbfe;
   --color-primary-300: #93c5fd;
-  --color-primary-400: #60a5fa;
   --color-primary-500: #3b82f6;
-  --color-primary-600: #2563eb;
+  --color-primary-600: #2563eb; /* Royal blue — primary actions */
   --color-primary-700: #1d4ed8;
-  --color-accent-300: #5eead4;
-  --color-accent-400: #2dd4bf;
-  --color-accent-500: #14b8a6;
-  --color-accent-600: #0d9488;
+  --color-primary-800: #1e40af;
+  --color-navy: #142b4f; /* Headings, sidebar */
+  --color-navy-700: #1f3a66;
+  --color-navy-600: #2c4a7c;
+  --color-teal-50: #f0fdfa;
+  --color-teal-100: #ccfbf1;
+  --color-teal-600: #0d9488; /* Secondary accent: confirmed / on-chain */
+  --color-teal-700: #0f766e;
 
-  /* Status */
-  --color-success: #34d399;
-  --color-warning: #fbbf24;
-  --color-danger: #f87171;
-  --color-info: var(--color-primary-400);
+  /* Surfaces */
+  --color-canvas: #ffffff;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f3f6fa;
+  --color-surface-sunken: #eef2f7;
+  --color-line: #e3e8ef;
+  --color-line-strong: #cdd5e0;
+
+  /* Ink */
+  --color-ink: #142b4f;
+  --color-ink-body: #334155;
+  --color-ink-muted: #5b6b82;
+  --color-ink-subtle: #8593a7;
+
+  /* Status (reserved for meaning; always paired with an icon or label) */
+  --color-success-50: #ecfdf3;
+  --color-success-600: #067647;
+  --color-success-500: #12a150;
+  --color-warning-50: #fffaeb;
+  --color-warning-500: #f5a524;
+  --color-warning-700: #93500b;
+  --color-danger-50: #fef3f2;
+  --color-danger-500: #dc3c3d;
+  --color-danger-700: #b42318;
+  --color-serious-500: #f18a59;
+
+  /* Ordinal blue ramp for lifecycle charts (validated: monotone, 2.06:1 light end) */
+  --color-ramp-1: #84b9f3;
+  --color-ramp-2: #338ced;
+  --color-ramp-3: #1b64be;
+  --color-ramp-4: #0e3d7e;
+  --color-ramp-neutral: #c2c9d4;
 
   --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  --radius-card: 0.875rem;
-  --shadow-card: 0 1px 0 0 rgb(255 255 255 / 0.03) inset, 0 8px 24px -12px rgb(0 0 0 / 0.6);
+  --radius-card: 0.75rem;
+  --shadow-card: 0 1px 2px 0 rgb(20 43 79 / 0.04), 0 1px 3px 0 rgb(20 43 79 / 0.06);
+  --shadow-raised: 0 4px 12px -2px rgb(20 43 79 / 0.08), 0 2px 4px -2px rgb(20 43 79 / 0.05);
+  --shadow-overlay: 0 24px 48px -12px rgb(20 43 79 / 0.22);
 }
 
 @layer base {
   html {
-    color-scheme: dark;
+    color-scheme: light;
   }
 
   body {
-    @apply bg-canvas font-sans text-fg antialiased;
+    @apply bg-surface-muted font-sans text-ink-body antialiased;
     min-height: 100dvh;
+    font-size: 14px;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    @apply text-ink;
   }
 
   ::selection {
-    @apply bg-primary-500/40 text-fg;
+    @apply bg-primary-100 text-ink;
   }
 
   :focus-visible {
-    @apply outline-2 outline-offset-2 outline-primary-400;
+    @apply outline-2 outline-offset-2 outline-primary-600;
   }
+}
+
+@layer utilities {
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* React Flow: keep its chrome in the NEXORA palette. */
+.react-flow__attribution {
+  display: none;
+}
+.react-flow__controls-button {
+  @apply border-line bg-surface text-ink-muted;
 }

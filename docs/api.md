@@ -110,7 +110,7 @@ MIGRATION_SUBMITTED → EXPIRED`; `DRAFT / ACTIVE → CANCELLED`.
 | GET | `/escrow` | user | `commitmentId`, `status` |
 | GET | `/escrow/:id` | user | |
 | GET | `/executions` | user | Execution history: `commitmentId`, `projectId`, `status` |
-| GET | `/executions/:id` | user | With migration, approvals and chain-reaction events |
+| GET | `/executions/:id` | user | With migration, approvals (with the approver's public identity) and chain-reaction events |
 
 Escrow confirmation and execution submit/confirm/fail are **not** HTTP routes:
 they are service hooks (`EscrowService.confirmRecord`,

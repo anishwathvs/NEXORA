@@ -28,7 +28,8 @@ import {
  * one it calls the internal integration hook directly, standing in for the
  * future chain listener.
  */
-const byFirst = (a: unknown[], b: unknown[]) => String(a[0]).localeCompare(String(b[0]));
+const byFirst = (a: unknown[], b: unknown[]) =>
+  String(a[0]).localeCompare(String(b[0]));
 
 describe.skipIf(!hasTestDatabase)('NEXORA core workflow (e2e)', () => {
   let app: INestApplication<App>;
@@ -520,7 +521,9 @@ describe.skipIf(!hasTestDatabase)('NEXORA core workflow (e2e)', () => {
         api(app, alice).post(`/events/${deprecation.body.id}/process`),
         api(app, alice).post(`/events/${deprecation.body.id}/process`),
       ]);
-      expect(results.map((r) => r.status).sort((a, b) => a - b)).toEqual([200, 409, 409]);
+      expect(results.map((r) => r.status).sort((a, b) => a - b)).toEqual([
+        200, 409, 409,
+      ]);
       expect(
         await prisma.client.auditLog.count({
           where: { entityId: deprecation.body.id, action: 'event.processed' },
@@ -888,6 +891,15 @@ describe.skipIf(!hasTestDatabase)('NEXORA core workflow (e2e)', () => {
         .get(`/executions/${ids.execution}`)
         .expect(200);
       expect(one.body.migrationPr.id).toBe(ids.pr);
+      // Approvals carry the reviewer's public identity, never private fields.
+      const approver = one.body.migrationPr.approvals[0].approver;
+      expect(approver.walletAddress).toMatch(/^0x[0-9a-f]{40}$/);
+      expect(Object.keys(approver).sort()).toEqual([
+        'displayName',
+        'githubUsername',
+        'id',
+        'walletAddress',
+      ]);
     });
 
     it('does not react to unconfirmed executions', async () => {
