@@ -21,11 +21,14 @@ import {
   ReviewStatusBadge,
   Textarea,
 } from '../../components/ui'
+import { chainApi } from '../../lib/api/chain'
 import { commitmentsApi } from '../../lib/api/commitments'
 import { migrationsApi } from '../../lib/api/migrations'
 import { queryKeys } from '../../lib/api/queryKeys'
-import type { ApprovalDecision, MigrationDetail } from '../../lib/api/types'
+import type { ApprovalDecision, CommitmentDetail, MigrationDetail } from '../../lib/api/types'
 import { useAuth } from '../../lib/auth/context'
+import { useWallet } from '../../lib/chain/context'
+import { describeTxError, signReleaseApproval } from '../../lib/chain/signer'
 import { displayUser, formatDateTime, humanize, shortHash } from '../../lib/format'
 import { useDocumentTitle } from '../../lib/hooks'
 
@@ -155,6 +158,7 @@ function MigrationView({ m }: { m: MigrationDetail }) {
 
         <div className="space-y-6">
           <ReviewPanel m={m} />
+          {c?.onchainId && user && m.approvals.some((a) => a.approverId === user.id && a.decision === 'APPROVE') ? <ReleaseSignatureCard m={m} c={c} /> : null}
           <Card>
             <CardHeader title="Commitment" />
             <CardBody>
@@ -189,8 +193,15 @@ function ReviewPanel({ m }: { m: MigrationDetail }) {
   const [decision, setDecision] = useState<ApprovalDecision | null>(null)
   const [err, setErr] = useState<string | null>(null)
 
+  const wallet = useWallet()
+  const needsSignature = Boolean(eligibility.data?.requiresReleaseSignature)
+  const [signing, setSigning] = useState(false)
   const review = useMutation({
-    mutationFn: (d: ApprovalDecision) => migrationsApi.review(m.id, { decision: d, comment: comment.trim() || undefined }),
+    mutationFn: async (d: ApprovalDecision) => {
+      let releaseSignature: string | undefined
+      if (d === 'APPROVE' && needsSignature) releaseSignature = await signRelease(m.id, wallet, setSigning)
+      return migrationsApi.review(m.id, { decision: d, comment: comment.trim() || undefined, releaseSignature })
+    },
     onSuccess: async () => {
       setComment('')
       setDecision(null)
@@ -227,11 +238,19 @@ function ReviewPanel({ m }: { m: MigrationDetail }) {
                 <Field label="Comment" hint="Required to request changes or reject.">
                   {(p) => <Textarea {...p} value={comment} onChange={(ev) => setComment(ev.target.value)} maxLength={2000} />}
                 </Field>
+                {e.requiresReleaseSignature ? (
+                  <Alert tone="info" title="Approval is signed on-chain">
+                    This commitment is registered on-chain. Approving asks your wallet for an EIP-712 release signature; the escrow releases funds only
+                    with enough of these signatures. Signing costs no gas.
+                    {!wallet.ready ? <span className="mt-1 block font-medium">{wallet.notReadyReason}</span> : null}
+                  </Alert>
+                ) : null}
+                {signing ? <Alert tone="info">Confirm the release signature in your wallet…</Alert> : null}
                 {err ? <Alert tone="danger">{err}</Alert> : null}
                 <MutationError error={review.error} />
                 <div className="flex flex-wrap gap-2">
-                  <Button type="submit" icon="check" loading={review.isPending && decision === 'APPROVE'} disabled={review.isPending}>
-                    Approve
+                  <Button type="submit" icon="check" loading={review.isPending && decision === 'APPROVE'} disabled={review.isPending || (e.requiresReleaseSignature && !wallet.ready)}>
+                    {e.requiresReleaseSignature ? 'Sign and approve' : 'Approve'}
                   </Button>
                   <Button variant="secondary" loading={review.isPending && decision === 'REQUEST_CHANGES'} disabled={review.isPending} onClick={() => submit('REQUEST_CHANGES')()}>
                     Request changes
@@ -241,6 +260,69 @@ function ReviewPanel({ m }: { m: MigrationDetail }) {
                   </Button>
                 </div>
               </form>
+            )
+          }
+        </QueryView>
+      </CardBody>
+    </Card>
+  )
+}
+
+/** Asks the wallet for the EIP-712 ReleaseApproval the backend prepared. */
+async function signRelease(migrationPrId: string, wallet: ReturnType<typeof useWallet>, setSigning: (v: boolean) => void): Promise<string> {
+  if (!wallet.ready || !wallet.provider || !wallet.account) throw new Error(wallet.notReadyReason ?? 'Connect your wallet first.')
+  const info = await chainApi.releaseApproval(migrationPrId)
+  if (!info.isRegisteredApprover)
+    throw new Error('Your wallet is not one of the approvers registered on-chain for this commitment, so its signature cannot release funds.')
+  setSigning(true)
+  try {
+    return await signReleaseApproval(wallet.provider, wallet.account, info.typedData)
+  } catch (error) {
+    throw new Error(await describeTxError(error))
+  } finally {
+    setSigning(false)
+  }
+}
+
+/** For an approval given without a release signature (e.g. before on-chain registration). */
+function ReleaseSignatureCard({ m, c }: { m: MigrationDetail; c: CommitmentDetail }) {
+  const qc = useQueryClient()
+  const wallet = useWallet()
+  const [signing, setSigning] = useState(false)
+  const signable = c.onchainStatus === 'TRIGGERED'
+  const info = useQuery({ queryKey: queryKeys.chain.releaseApproval(m.id), queryFn: () => chainApi.releaseApproval(m.id), enabled: signable })
+  const add = useMutation({
+    mutationFn: async () => chainApi.addReleaseSignature(m.id, await signRelease(m.id, wallet, setSigning)),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: queryKeys.chain.all }),
+        qc.invalidateQueries({ queryKey: queryKeys.migrations.all }),
+        qc.invalidateQueries({ queryKey: queryKeys.executions.all }),
+      ]),
+  })
+  if (!signable) return null
+  return (
+    <Card>
+      <CardHeader title="Release signature" description="EIP-712 approval the escrow contract verifies" />
+      <CardBody className="space-y-3 text-[13px]">
+        <QueryView query={info} loading={<LoadingRows rows={1} />}>
+          {(i) =>
+            i.signedAt ? (
+              <p className="flex items-center gap-2 text-ink">
+                <Icon name="check" size={16} className="text-success-600" /> Signed {formatDateTime(i.signedAt)}
+              </p>
+            ) : !i.isRegisteredApprover ? (
+              <p className="text-ink-muted">Your wallet is not a registered on-chain approver for this commitment.</p>
+            ) : (
+              <>
+                <p className="text-ink-muted">You approved this migration, but no release signature is recorded for your wallet yet.</p>
+                {!wallet.ready ? <Alert tone="warning">{wallet.notReadyReason}</Alert> : null}
+                {signing ? <Alert tone="info">Confirm the release signature in your wallet…</Alert> : null}
+                <MutationError error={add.error} />
+                <Button icon="shield" loading={add.isPending} disabled={!wallet.ready} onClick={() => add.mutate()}>
+                  Sign release approval
+                </Button>
+              </>
             )
           }
         </QueryView>

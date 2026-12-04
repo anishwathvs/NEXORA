@@ -4,9 +4,9 @@ import { Link } from 'react-router-dom'
 import { notificationsApi } from '../../lib/api/misc'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { useAuth } from '../../lib/auth/context'
-import { config } from '../../lib/config'
 import { displayUser, shortAddress } from '../../lib/format'
 import { Badge, Icon } from '../ui'
+import { NetworkBadge, WalletMenuSection } from '../chain/WalletControls'
 
 export function TopBar({ onMenu }: { onMenu: () => void }) {
   const { user, signOut } = useAuth()
@@ -39,9 +39,7 @@ export function TopBar({ onMenu }: { onMenu: () => void }) {
         <Icon name="menu" size={20} />
       </button>
       <div className="flex-1" />
-      <Badge tone="outline" className="hidden sm:inline-flex" title="Chain id the backend signs messages for">
-        Polygon Amoy · {config.chainId}
-      </Badge>
+      <NetworkBadge />
       <Link
         to="/notifications"
         className="relative rounded-lg p-2 text-ink-muted hover:bg-surface-muted hover:text-ink"
@@ -86,6 +84,7 @@ export function TopBar({ onMenu }: { onMenu: () => void }) {
                 <Badge tone="outline">{user.maintainerships.length} maintained project(s)</Badge>
               </div>
             </div>
+            <WalletMenuSection onDone={() => setMenuOpen(false)} />
             <div className="my-1 border-t border-line" />
             <button
               role="menuitem"

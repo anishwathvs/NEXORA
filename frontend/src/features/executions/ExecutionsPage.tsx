@@ -1,13 +1,13 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { TxHash } from '../../components/chain/TxStatus'
 import { QueryView } from '../../components/QueryView'
 import {
   Card,
   CommitmentStatusBadge,
   EmptyState,
   ExecutionStatusBadge,
-  Mono,
   PageHeader,
   Pagination,
   Select,
@@ -18,8 +18,7 @@ import {
 import { executionsApi } from '../../lib/api/misc'
 import { queryKeys } from '../../lib/api/queryKeys'
 import type { ExecutionListItem, ExecutionStatus } from '../../lib/api/types'
-import { config } from '../../lib/config'
-import { formatAmount, formatDateTime, shortHash } from '../../lib/format'
+import { formatAmount, formatDateTime } from '../../lib/format'
 import { useDocumentTitle, useProjectOptions } from '../../lib/hooks'
 
 const TAKE = 20
@@ -52,7 +51,7 @@ export function ExecutionsPage() {
     {
       key: 'tx',
       header: 'Transaction',
-      cell: (x) => (x.txHash ? <Mono href={`${config.explorerUrl}/tx/${x.txHash}`}>{shortHash(x.txHash)}</Mono> : <span className="text-xs text-ink-subtle">Not submitted</span>),
+      cell: (x) => (x.txHash ? <TxHash hash={x.txHash} /> : <span className="text-xs text-ink-subtle">Not submitted</span>),
     },
     { key: 'created', header: 'Created', cell: (x) => <span className="text-xs text-ink-muted">{formatDateTime(x.createdAt)}</span> },
   ]

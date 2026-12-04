@@ -46,4 +46,15 @@ export const queryKeys = {
     unreadCount: ['notifications', 'unread-count'] as const,
   },
   audit: (entityType: string, id: string) => ['audit', entityType, id] as const,
+  chain: {
+    all: ['chain'] as const,
+    config: ['chain', 'config'] as const,
+    status: ['chain', 'status'] as const,
+    activity: (commitmentId: string) => ['chain', 'activity', commitmentId] as const,
+    registration: (commitmentId: string, parent?: string) => ['chain', 'registration', commitmentId, parent ?? null] as const,
+    releaseApproval: (migrationPrId: string) => ['chain', 'release-approval', migrationPrId] as const,
+    releasePackage: (executionId: string) => ['chain', 'release-package', executionId] as const,
+    /** Wallet reads: token balance, allowance, escrow account. */
+    wallet: ['chain', 'wallet'] as const,
+  },
 }

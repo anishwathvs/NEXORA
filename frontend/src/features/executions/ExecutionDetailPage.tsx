@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
+import { TxHash } from '../../components/chain/TxStatus'
 import { QueryView } from '../../components/QueryView'
 import {
   Alert,
@@ -22,9 +23,9 @@ import {
 import { escrowApi, executionsApi } from '../../lib/api/misc'
 import { queryKeys } from '../../lib/api/queryKeys'
 import type { ExecutionDetail } from '../../lib/api/types'
-import { config } from '../../lib/config'
-import { displayUser, formatAmount, formatDateTime, humanize, shortAddress, shortHash } from '../../lib/format'
+import { displayUser, formatAmount, formatDateTime, humanize, shortAddress } from '../../lib/format'
 import { useDocumentTitle } from '../../lib/hooks'
+import { ReleaseCard } from './ReleaseCard'
 
 export function ExecutionDetailPage() {
   const { id = '' } = useParams()
@@ -56,7 +57,7 @@ function ExecutionView({ x }: { x: ExecutionDetail }) {
         </Alert>
       ) : x.status === 'SUBMITTED' ? (
         <Alert tone="warning" className="mb-6" title="Submitted, not yet confirmed">
-          A transaction was submitted but is not confirmed yet.
+          A transaction was submitted but is not confirmed yet. NEXORA confirms it once its FundsReleased event is in a final block.
         </Alert>
       ) : null}
 
@@ -71,7 +72,7 @@ function ExecutionView({ x }: { x: ExecutionDetail }) {
                   { label: 'Amount', value: formatAmount(x.amount, x.tokenSymbol) },
                   { label: 'Recipient', value: x.recipientAddress ? <Mono>{x.recipientAddress}</Mono> : 'Not set' },
                   { label: 'Chain id', value: x.chainId },
-                  { label: 'Transaction', value: x.txHash ? <Mono href={`${config.explorerUrl}/tx/${x.txHash}`}>{shortHash(x.txHash)}</Mono> : 'Not submitted' },
+                  { label: 'Transaction', value: x.txHash ? <TxHash hash={x.txHash} /> : 'Not submitted' },
                   { label: 'Block', value: x.blockNumber ?? '—' },
                   { label: 'Created', value: formatDateTime(x.createdAt) },
                   { label: 'Submitted', value: formatDateTime(x.submittedAt) },
@@ -135,6 +136,7 @@ function ExecutionView({ x }: { x: ExecutionDetail }) {
         </div>
 
         <div className="space-y-6">
+          {x.status === 'PENDING' && c.onchainId ? <ReleaseCard x={x} /> : null}
           <Card>
             <CardHeader title="Relationships" />
             <CardBody>
@@ -173,7 +175,7 @@ function ExecutionView({ x }: { x: ExecutionDetail }) {
                           </span>
                           <EscrowStatusBadge value={r.status} />
                         </div>
-                        <p className="mt-1 text-xs text-ink-muted">{r.txHash ? <Mono href={`${config.explorerUrl}/tx/${r.txHash}`}>{shortHash(r.txHash)}</Mono> : 'No transaction'}</p>
+                        <p className="mt-1 text-xs text-ink-muted">{r.txHash ? <TxHash hash={r.txHash} /> : 'No transaction'}</p>
                       </li>
                     ))}
                   </ul>

@@ -19,6 +19,7 @@ import {
   PageHeader,
   SeverityBadge,
 } from '../../components/ui'
+import { chainApi } from '../../lib/api/chain'
 import { eventsApi } from '../../lib/api/events'
 import { queryKeys } from '../../lib/api/queryKeys'
 import type { EventDetail } from '../../lib/api/types'
@@ -35,7 +36,8 @@ export function EventDetailPage() {
 
 function EventView({ e }: { e: EventDetail }) {
   const qc = useQueryClient()
-  const canProcess = useCanManage(e.projectId) && (e.status === 'RECEIVED' || e.status === 'FAILED')
+  const canManage = useCanManage(e.projectId)
+  const canProcess = canManage && (e.status === 'RECEIVED' || e.status === 'FAILED')
   const process = useMutation({
     mutationFn: () => eventsApi.process(e.id),
     onSettled: () =>
@@ -67,7 +69,14 @@ function EventView({ e }: { e: EventDetail }) {
         <SeverityBadge value={e.severity} />
         <EventSourceBadge value={e.source} />
         <EventStatusBadge value={e.status} />
+        <Badge
+          tone={e.verificationStatus === 'VERIFIED' ? 'success' : e.verificationStatus === 'FAILED' ? 'danger' : 'outline'}
+          title={e.verificationDetail ?? 'Facts checked against the source before any on-chain trigger'}
+        >
+          <Icon name="shield" size={12} /> {e.verificationStatus === 'VERIFIED' ? 'Source verified' : e.verificationStatus === 'FAILED' ? 'Verification failed' : 'Not verified'}
+        </Badge>
       </div>
+      <VerificationPanel e={e} canVerify={canManage} />
       {e.source === 'MANUAL' ? (
         <Alert tone="warning" className="mb-6" title="Manually registered">
           This event was declared by a maintainer through NEXORA, not received from GitHub.
@@ -177,5 +186,33 @@ function EventView({ e }: { e: EventDetail }) {
         </Card>
       </div>
     </>
+  )
+}
+
+/**
+ * On-chain triggers require the event's facts to be verified against GitHub
+ * (release, advisory or repository state). Manual events are never verified.
+ */
+function VerificationPanel({ e, canVerify }: { e: EventDetail; canVerify: boolean }) {
+  const qc = useQueryClient()
+  const verify = useMutation({
+    mutationFn: () => chainApi.verifyEvent(e.id),
+    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.events.all }),
+  })
+  if (e.source === 'MANUAL' || e.verificationStatus === 'VERIFIED') return null
+  return (
+    <div className="mb-6 space-y-2">
+      <Alert tone={e.verificationStatus === 'FAILED' ? 'danger' : 'info'} title={e.verificationStatus === 'FAILED' ? 'Source verification failed' : 'Not verified against the source yet'}>
+        {e.verificationDetail ?? 'NEXORA triggers registered on-chain commitments only for events whose facts it verified against GitHub.'}
+        {canVerify ? (
+          <span className="mt-2 block">
+            <Button size="sm" variant="secondary" icon="shield" loading={verify.isPending} onClick={() => verify.mutate()}>
+              Verify now
+            </Button>
+          </span>
+        ) : null}
+      </Alert>
+      <MutationError error={verify.error} />
+    </div>
   )
 }

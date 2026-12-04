@@ -28,6 +28,6 @@ export const migrationsApi = {
   refreshMetadata: (id: string) => http.post<MigrationPR>(`/migrations/${id}/refresh-metadata`),
   approvals: (id: string) => http.get<Approval[]>(`/migrations/${id}/approvals`),
   eligibility: (id: string) => http.get<ReviewEligibility>(`/migrations/${id}/approvals/eligibility`),
-  review: (id: string, body: { decision: ApprovalDecision; comment?: string }) =>
+  review: (id: string, body: { decision: ApprovalDecision; comment?: string; releaseSignature?: string }) =>
     http.post<unknown>(`/migrations/${id}/approvals`, body),
 }

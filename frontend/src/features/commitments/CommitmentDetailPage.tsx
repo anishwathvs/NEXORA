@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router-dom'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { Meter } from '../../components/charts/Meter'
 import { MutationError } from '../../components/MutationError'
+import { TxHash } from '../../components/chain/TxStatus'
 import { QueryView } from '../../components/QueryView'
 import {
   Alert,
@@ -35,10 +36,10 @@ import { queryKeys } from '../../lib/api/queryKeys'
 import type { CommitmentDetail } from '../../lib/api/types'
 import { useAuth, useCanManage } from '../../lib/auth/context'
 import { cn } from '../../lib/cn'
-import { config } from '../../lib/config'
 import { displayUser, formatAmount, formatDate, formatDateTime, humanize, shortAddress, shortHash } from '../../lib/format'
 import { useDocumentTitle, useNow } from '../../lib/hooks'
 import { SubmitMigrationDialog } from '../migrations/SubmitMigrationDialog'
+import { OnchainEscrowCard } from './OnchainEscrowCard'
 import { LIFECYCLE, presetFor } from './triggers'
 
 export function CommitmentDetailPage() {
@@ -92,7 +93,7 @@ function CommitmentView({ c }: { c: CommitmentDetail }) {
                 </Button>
               </>
             ) : null}
-            {canSponsor && (c.status === 'DRAFT' || c.status === 'ACTIVE') ? (
+            {canSponsor && c.onchainId === null && (c.status === 'DRAFT' || c.status === 'ACTIVE') ? (
               <Button variant="danger" onClick={() => setConfirm('cancel')}>
                 Cancel commitment
               </Button>
@@ -222,7 +223,8 @@ function CommitmentView({ c }: { c: CommitmentDetail }) {
         </div>
 
         <div className="space-y-6">
-          <FundingCard c={c} canRecord={canSponsor} />
+          <FundingCard c={c} canRecord={canSponsor && c.onchainId === null} />
+          <OnchainEscrowCard c={c} canSponsor={canSponsor} />
           <Card>
             <CardHeader title="Parties" />
             <CardBody>
@@ -369,7 +371,7 @@ function FundingCard({ c, canRecord }: { c: CommitmentDetail; canRecord: boolean
                 <EscrowStatusBadge value={r.status} />
               </div>
               <p className="mt-1 text-xs text-ink-muted">
-                {r.txHash ? <Mono href={`${config.explorerUrl}/tx/${r.txHash}`}>{shortHash(r.txHash)}</Mono> : 'No transaction hash'} · {formatDateTime(r.createdAt)}
+                {r.txHash ? <TxHash hash={r.txHash} /> : 'No transaction hash'} · {formatDateTime(r.createdAt)}
               </p>
             </li>
           ))}
@@ -406,7 +408,7 @@ function RecordDepositDialog({ c, onClose }: { c: CommitmentDetail; onClose: () 
     <Dialog open onClose={onClose} title="Record escrow deposit" description="Registers a deposit transaction you already sent.">
       <form onSubmit={submit} className="space-y-4" noValidate>
         <Alert tone="warning" title="Recorded as pending">
-          The deposit does not count towards funding until it is confirmed on-chain. Automatic confirmation is part of the blockchain integration, which is not available yet.
+          The deposit does not count towards funding until it is confirmed on-chain. When on-chain escrow is configured, NEXORA confirms it automatically once its Deposited event is in a final block; a transaction without a matching deposit is marked failed.
         </Alert>
         <Field label={`Amount (${c.tokenSymbol})`} required>
           {(p) => <Input {...p} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />}

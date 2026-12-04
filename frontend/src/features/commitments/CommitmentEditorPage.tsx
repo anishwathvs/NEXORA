@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { useWallet } from '../../lib/chain/context'
 import { useNavigate, useParams } from 'react-router-dom'
 import { MutationError } from '../../components/MutationError'
 import { QueryView } from '../../components/QueryView'
@@ -43,6 +44,7 @@ interface FormState {
   deadlineDays: string
   amount: string
   tokenSymbol: string
+  tokenAddress: string
   recipientAddress: string
 }
 
@@ -60,6 +62,7 @@ const EMPTY: FormState = {
   deadlineDays: '30',
   amount: '',
   tokenSymbol: 'USDC',
+  tokenAddress: '',
   recipientAddress: '',
 }
 
@@ -79,6 +82,7 @@ function fromCommitment(c: Commitment): FormState {
     deadlineDays: String(c.deadlineDays),
     amount: c.amount.replace(/\.?0+$/, ''),
     tokenSymbol: c.tokenSymbol,
+    tokenAddress: c.tokenAddress ?? '',
     recipientAddress: c.recipientAddress ?? '',
   }
 }
@@ -98,6 +102,7 @@ function localErrors(f: FormState): Partial<Record<keyof FormState, string>> {
   if (!Number.isInteger(days) || days < 1 || days > 365) e.deadlineDays = 'Whole number from 1 to 365'
   if (!AMOUNT.test(f.amount.trim()) || !/[1-9]/.test(f.amount)) e.amount = 'Positive amount, up to 18 decimals'
   if (!/^[A-Za-z0-9]{1,16}$/.test(f.tokenSymbol.trim())) e.tokenSymbol = '1–16 letters or digits'
+  if (f.tokenAddress.trim() && !ADDRESS.test(f.tokenAddress.trim())) e.tokenAddress = '0x-prefixed 40-character address'
   if (f.recipientAddress.trim() && !ADDRESS.test(f.recipientAddress.trim())) e.recipientAddress = '0x-prefixed 40-character address'
   return e
 }
@@ -122,6 +127,7 @@ function toBody(f: FormState): CommitmentBody {
       type: 'FUND_MIGRATION',
       amount: f.amount.trim(),
       tokenSymbol: f.tokenSymbol.trim().toUpperCase(),
+      tokenAddress: f.tokenAddress.trim().toLowerCase() || undefined,
       recipientAddress: f.recipientAddress.trim().toLowerCase() || undefined,
     },
   }
@@ -156,6 +162,8 @@ function Editor({ existing }: { existing?: Commitment }) {
   const { user } = useAuth()
   const projects = useProjectOptions()
   const [form, setForm] = useState<FormState>(() => (existing ? fromCommitment(existing) : EMPTY))
+  const { chain } = useWallet()
+  const testToken = chain?.enabled ? chain.testToken?.address : undefined
   const [submitted, setSubmitted] = useState(false)
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setForm((f) => ({ ...f, [k]: v }))
 
@@ -366,7 +374,7 @@ function Editor({ existing }: { existing?: Commitment }) {
               ) : null}
               <Checkbox
                 label="Require full funding before triggering"
-                description="Only deposits confirmed on-chain count. Until the blockchain integration confirms deposits, such a commitment cannot trigger."
+                description="Only deposits confirmed on-chain count: the commitment triggers only once its registered escrow is fully funded."
                 checked={form.requireFullFunding}
                 onChange={(c) => set('requireFullFunding', c)}
               />
@@ -400,6 +408,24 @@ function Editor({ existing }: { existing?: Commitment }) {
                 {(p) => <Input {...p} className="font-mono" value={form.recipientAddress} onChange={(e) => set('recipientAddress', e.target.value)} placeholder="0x…" />}
               </Field>
             </div>
+            <Field
+              label="Token contract"
+              error={show('tokenAddress')}
+              hint={
+                testToken ? (
+                  <>
+                    ERC-20 the escrow holds; required to register on-chain.{' '}
+                    <button type="button" className="font-medium text-primary-700 hover:underline" onClick={() => set('tokenAddress', testToken)}>
+                      Use the {chain?.chainName} test token
+                    </button>
+                  </>
+                ) : (
+                  'ERC-20 the escrow holds; required to register on-chain.'
+                )
+              }
+            >
+              {(p) => <Input {...p} className="font-mono" value={form.tokenAddress} onChange={(e) => set('tokenAddress', e.target.value)} placeholder="0x…" />}
+            </Field>
           </Clause>
         </div>
 

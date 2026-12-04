@@ -64,8 +64,11 @@ src/
   features/<area>/         screens and their dialogs
   lib/api/                 typed client (ApiError, 401 handling), endpoint modules, query keys
   lib/auth/                wallet access, session storage, AuthProvider
+  lib/chain/               WalletProvider, network switch, transactions, EIP-712 signing, ABIs
+  components/chain/        transaction status and wallet controls
   test/                    Vitest setup and fetch stub
 e2e/workflows.mjs          Playwright browser workflow check
+e2e/onchain.mjs            Playwright on-chain workflow (Hardhat + backend + app)
 ```
 
 ## Browser workflow check
@@ -84,6 +87,23 @@ BASE_URL=http://localhost:5173 SCREENSHOT_DIR=/tmp/nexora-shots npm run e2e
 
 It needs Playwright with Chromium available to Node. It writes records to
 whichever database the backend uses, so point the backend at a disposable one.
+
+## On-chain workflow check
+
+`npm run e2e:chain` starts a Hardhat node, deploys the contracts, starts the
+backend (listener and oracle enabled, a local stand-in for the GitHub API) and
+the app, then drives the full flow in Chromium with a wallet that signs real
+transactions: network switch, faucet, on-chain registration, activation,
+approve + deposit, event verification and oracle trigger, EIP-712 approval,
+release, and a duplicate/rejection check.
+
+```bash
+# after `npm run build` in backend/ and `npx hardhat compile` in blockchain/
+E2E_DATABASE_URL=postgresql://<user>@localhost:5432/postgres npm run e2e:chain
+```
+
+It creates its own database (`nexora_e2e_<id>`) on that server and drops it
+at the end.
 
 Design tokens and component conventions:
 [`../docs/design-system.md`](../docs/design-system.md).

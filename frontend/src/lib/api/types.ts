@@ -173,6 +173,17 @@ export interface Commitment {
   recipientAddress: string | null
   fundingStatus: FundingStatus
   fundedAmount: string
+  /** On-chain link: set by the server's chain listener after verification only. */
+  onchainChainId: number | null
+  onchainId: string | null
+  onchainOwner: string | null
+  onchainStatus: OnchainStatus | null
+  onchainApprovers: string[]
+  onchainAmount: string | null
+  onchainParentId: string | null
+  onchainRegisteredTxHash: string | null
+  onchainLinkedAt: string | null
+  settlementExpiresAt: string | null
   triggeredByEventId: string | null
   activatedAt: string | null
   triggeredAt: string | null
@@ -329,6 +340,9 @@ export interface NexoraEvent {
   sourceExecutionId: string | null
   occurredAt: string
   processedAt: string | null
+  verificationStatus: EventVerificationStatus
+  verifiedAt: string | null
+  verificationDetail: string | null
   processingError: string | null
   impactSummary: ImpactSummary | null
   createdAt: string
@@ -482,6 +496,153 @@ export interface ReviewEligibility {
   canReview: boolean
   asProjectId: string | null
   reason: string | null
+  /** The commitment is registered on-chain: approving needs an EIP-712 release signature. */
+  requiresReleaseSignature?: boolean
+}
+
+// ─── Blockchain ─────────────────────────────────────────────────────────────
+
+export type OnchainStatus = 'REGISTERED' | 'ACTIVE' | 'TRIGGERED' | 'EXECUTED' | 'CANCELLED' | 'EXPIRED'
+export type EventVerificationStatus = 'UNVERIFIED' | 'VERIFIED' | 'FAILED'
+
+export interface ChainConfig {
+  enabled: boolean
+  chainId: number
+  chainName: string
+  nativeCurrency: { name: string; symbol: string; decimals: number }
+  publicRpcUrl: string | null
+  explorerUrl: string | null
+  contracts: { CommitmentRegistry: string; EscrowManager: string } | null
+  testToken: { address: string } | null
+  eip712: { name: string; version: string; chainId: number; verifyingContract: string } | null
+  finality: 'finalized' | number
+  faucet: { available: boolean; amount: string; cooldownSeconds: number }
+}
+
+export interface ChainHealth {
+  enabled: boolean
+  healthy: boolean
+  chainId: number
+  rpcChainId: number | null
+  checkedAt: string | null
+  problems: string[]
+}
+
+export interface ChainStatus {
+  health: ChainHealth
+  lastProcessedBlock: number | null
+  processedLogs: Partial<Record<'APPLIED' | 'IGNORED' | 'REJECTED', number>>
+  recentRejections: ProcessedLog[]
+  openTransactions: number
+}
+
+export interface ProcessedLog {
+  id: string
+  chainId: number
+  txHash: string
+  logIndex: number
+  blockNumber: string
+  address: string
+  eventName: string
+  outcome: 'APPLIED' | 'IGNORED' | 'REJECTED'
+  detail: string | null
+  commitmentId: string | null
+  processedAt: string
+}
+
+export interface ChainTransaction {
+  id: string
+  kind: 'TRIGGER' | 'TRIGGER_BY_PARENT' | 'RELEASE' | 'FAUCET'
+  status: 'PENDING' | 'SUBMITTED' | 'CONFIRMED' | 'FAILED'
+  txHash: string | null
+  blockNumber: string | null
+  error: string | null
+  createdAt: string
+}
+
+export interface OnchainActivity {
+  chainId: number
+  enabled: boolean
+  linked: boolean
+  onchain: {
+    id: string | null
+    owner: string | null
+    status: OnchainStatus | null
+    approvers: string[]
+    amount: string | null
+    parentId: string | null
+    registeredTxHash: string | null
+    settlementExpiresAt: string | null
+  }
+  logs: ProcessedLog[]
+  transactions: ChainTransaction[]
+}
+
+export interface RegisterParams {
+  offchainId: string
+  sponsorProjectId: string
+  upstreamProjectId: string
+  downstreamProjectId: string
+  token: string
+  recipient: string
+  amount: string
+  settlementWindow: string
+  requiredApprovals: number
+  approvers: string[]
+  parentId: string
+}
+
+export interface RegistrationPlan {
+  ready: boolean
+  blockers: string[]
+  chainId: number
+  contract: string
+  escrow: string
+  owner: string
+  token: { address: string; decimals: number; symbol: string } | null
+  parentCandidates: { id: string; title: string; onchainId: string; onchainStatus: OnchainStatus | null }[]
+  params: RegisterParams | null
+}
+
+export interface ReleaseTypedData {
+  domain: { name: string; version: string; chainId: number; verifyingContract: string }
+  types: { ReleaseApproval: { name: string; type: string }[] }
+  primaryType: 'ReleaseApproval'
+  message: {
+    commitmentId: string
+    migrationRef: string
+    recipient: string
+    token: string
+    amount: string
+    deadline: string
+  }
+}
+
+export interface ReleaseApprovalInfo {
+  typedData: ReleaseTypedData
+  isRegisteredApprover: boolean
+  signedAt: string | null
+}
+
+export interface ReleasePackage {
+  ready: boolean
+  blockers: string[]
+  executionId: string
+  signatures: { signer: string; signature: string }[]
+  typedData?: ReleaseTypedData
+  call: {
+    contract: string
+    function: 'release'
+    args: { commitmentId: string; migrationRef: string; deadline: string; signers: string[]; signatures: string[] }
+  } | null
+}
+
+export interface FaucetResult {
+  txHash: string
+  to: string
+  token: string
+  amount: string
+  status: 'SUBMITTED'
 }
 
 export interface HealthResponse {
