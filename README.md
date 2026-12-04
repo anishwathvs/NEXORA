@@ -3,16 +3,18 @@
 NEXORA is an event-driven blockchain protocol that coordinates economic
 commitments between open-source projects when upstream dependency events occur.
 
-> **Status: Phase 4 — smart contracts.** The PostgreSQL data model,
-> authenticated REST API, core business logic and the web client with MetaMask
-> sign-in are implemented and tested. The Solidity contracts
-> (`CommitmentRegistry`, `EscrowManager`, `MockERC20`) are implemented and
-> tested, with checked deployment scripts for a local node and Polygon Amoy.
-> Nothing is deployed to Amoy yet, and the backend does not read the chain yet:
-> the listener and relayer are specified in
-> [docs/blockchain-integration.md](docs/blockchain-integration.md). Until they
-> exist, no commitment shows as funded and no settlement completes in the app.
-> Events are registered manually (no GitHub ingestion yet).
+> **Status: Phase 5 — blockchain integration.** The PostgreSQL data model,
+> authenticated REST API, core business logic, the web client with MetaMask
+> sign-in, and the Solidity contracts (`CommitmentRegistry`, `EscrowManager`,
+> `MockERC20`) are implemented and tested. The backend reads contract events
+> from final blocks, confirms deposits and releases, verifies GitHub events
+> before its oracle triggers on-chain, and relays chain reactions and
+> signature-checked releases; the app connects a wallet to register, fund,
+> approve (EIP-712) and release. All of this is verified end to end against a
+> **local Hardhat chain only**: nothing is deployed to Polygon Amoy and no Amoy
+> transaction has been verified yet. On-chain features are off unless
+> `BLOCKCHAIN_ENABLED=true` (see
+> [docs/blockchain-integration.md](docs/blockchain-integration.md)).
 
 ## Stack
 
@@ -122,4 +124,4 @@ keystore for private keys.
 - [Data model](docs/data-model.md) — Prisma models and constraints
 - [Environment](docs/environment.md) — every variable, per package
 - [Design system](docs/design-system.md) — tokens, components, layout
-- [Blockchain integration](docs/blockchain-integration.md) — contract events, approval signatures, backend listener spec
+- [Blockchain integration](docs/blockchain-integration.md) — contract events, approval signatures, listener, oracle/relayer, wallet flows, Amoy runbook

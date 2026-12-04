@@ -6,6 +6,7 @@ types/
 coverage/
 # Ignition deployment journals for local networks
 ignition/deployments/chain-31337/
+ignition/deployments/localhost-*/
 .env
 .env.*
 !.env.example

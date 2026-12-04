@@ -1,4 +1,9 @@
-import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   Contract,
@@ -36,7 +41,8 @@ export interface ChainHealth {
   };
 }
 
-export class ChainUnavailableError extends Error {}
+/** The chain is disabled, unreachable or failed its checks (HTTP 503). */
+export class ChainUnavailableError extends ServiceUnavailableException {}
 
 const READ_TIMEOUT_MS = 15_000;
 

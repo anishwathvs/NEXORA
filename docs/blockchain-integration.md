@@ -1,9 +1,12 @@
 # Blockchain integration
 
-How the NEXORA backend must read and drive the contracts in `blockchain/`.
-The contracts are implemented and tested. The backend listener and relayer
-described here are **not implemented yet**: `backend/src/modules/blockchain`
-is still a stub. This document is their specification.
+How the NEXORA backend reads and drives the contracts in `blockchain/`, and
+how the frontend wallet uses them.
+
+**Status.** Implemented and tested end to end against a local Hardhat chain
+(contracts deployed from the build artifacts; no mocked chain events).
+**Not yet verified on Polygon Amoy**: no Amoy deployment or real Amoy
+transaction has been made from this repository; see "Polygon Amoy" below.
 
 ABIs and event topics: `blockchain/abi/` (`npm --prefix blockchain run abi`
 regenerates them; `abi:check` fails when they drift from the contracts).
@@ -161,20 +164,142 @@ ERC-1271.
 ## Deployment record
 
 `blockchain/scripts/deploy.ts` writes `blockchain/deployments/<network>.json`
-with the contract addresses and the EIP-712 domain. The backend will need
-`ESCROW_MANAGER_ADDRESS`, `COMMITMENT_REGISTRY_ADDRESS` and
-`CHAIN_START_BLOCK`, plus its oracle and relayer keys. Add these to its
-validated configuration when the listener is built; the keys go in a secret
-store, never in `.env` files that are committed.
+with the contract addresses, the deployment block and the EIP-712 domain.
+Copy the addresses into `COMMITMENT_REGISTRY_ADDRESS`,
+`ESCROW_MANAGER_ADDRESS` (and `TEST_TOKEN_ADDRESS`) and the block into
+`CHAIN_START_BLOCK`. Keys go in a secret store or a local, git-ignored `.env`,
+never in committed files (see `docs/environment.md`).
 
-## Required backend changes (next phase)
+## Implementation
 
-1. A migration adding on-chain links: `Commitment.onchainId`,
-   `Commitment.onchainExpiresAt`, and a processed-log table keyed by
-   `(chainId, txHash, logIndex)`.
-2. `EscrowService`: create a confirmed record from a chain event when none
-   was recorded through the API, and mark mismatching records `FAILED`.
-3. `BlockchainModule`: a finalized-block log poller and a relayer for
-   `trigger`, `release` and `triggerByParent`.
-4. Frontend: wallet transactions for register, activate, deposit, cancel and
-   refund, and `signTypedData` in the review panel.
+### Database (`backend/prisma/migrations/2026120418*`)
+
+Two additive migrations:
+
+- `Commitment`: `onchainChainId`, `onchainId`, `onchainOwner`,
+  `onchainStatus`, `onchainApprovers`, `onchainAmount` (base units),
+  `onchainParentId`, `onchainRegisteredTxHash`, `onchainLinkedAt`,
+  `settlementExpiresAt`; unique `(onchainChainId, onchainId)`; a CHECK that
+  the link is all-or-nothing.
+- `Event`: `verificationStatus` (`UNVERIFIED` / `VERIFIED` / `FAILED`),
+  `verifiedAt`, `verificationDetail`.
+- `EscrowRecord.logIndex`; uniqueness moved from `txHash` to
+  `(txHash, logIndex)` (one transaction may emit several deposits), with a
+  partial unique index keeping API-recorded (log-less) hashes unique.
+- `ContractDeployment` (address and code hash per chain, checked at start),
+  `ProcessedLog` (unique `(chainId, txHash, logIndex)`: the duplicate guard),
+  `ChainSyncState` (listener cursor), `ChainTransaction` (every transaction
+  the backend sends; a partial unique index allows one live trigger/release
+  per commitment), `ReleaseSignature` (unique `(migrationPrId, signer)`).
+
+### Backend (`backend/src/modules/blockchain`)
+
+| Piece | What it does |
+| --- | --- |
+| `ChainClientService` | Before any read and every 5 minutes: RPC chain id = `CHAIN_ID`; contract code at both addresses; registry ↔ escrow binding; oracle holds `TRIGGER_ROLE` and no admin role; relayer holds no role; faucet key owns the token; code hashes match the recorded deployment. Any failure stops the listener and relayer. |
+| `ChainListenerService` | Polls `eth_getLogs` for both addresses up to the final block (`CHAIN_FINALITY`). Each log must come from a configured address, decode against the exported ABI, have a successful receipt in the same block containing that exact log, and not be in `ProcessedLog`. Handler effects, the `ProcessedLog` row and an audit entry commit in one transaction. The cursor advances only after a whole range succeeds. |
+| `ChainEventHandlersService` | `CommitmentRegistered` → `RegistrationVerifierService` → link (compare-and-set). `Activated` / `Triggered` / `Cancelled` / `Expired` → on- and off-chain status. `Deposited` → `EscrowService.confirmRecord` for a matching API record, else `createConfirmedFromChain`; mismatches fail the pending record. `FundsReleased` → RELEASE record, `ExecutionsService.markSubmitted`/`markConfirmed` (which runs the Chain Reaction Engine). `FundsRefunded` → REFUND record. |
+| `RegistrationVerifierService` | Links a registration only when the owner maintains the sponsor project and every term matches: off-chain id, the three project ids, token, amount (token decimals), recipient, required approvals, settlement window, approvers (upstream/sponsor maintainers independent of downstream), parent. Anyone may register any id on-chain; nothing else is linked (squatting is rejected and audited). |
+| `EventVerificationService` | `MANUAL` events are never verified. `GITHUB` events are checked against GitHub: the release exists, is published and matches the version (and the previous version's release exists); the advisory is published with at least the stated severity; the repository is archived for deprecation/abandonment. `CHAIN_REACTION` events require a confirmed execution whose commitment is `EXECUTED` on this chain. |
+| `ChainRelayerService` | `trigger` (oracle key) only for linked, on-chain ACTIVE commitments triggered off-chain by a VERIFIED event. `triggerByParent` (relayer key) when the registered parent is EXECUTED on- and off-chain. `release` (relayer key) when stored EIP-712 signatures reach the quorum and the escrow is funded. Every call is simulated, recorded, then followed to a final receipt; a reverted release marks the execution FAILED. |
+| `ReleaseSignaturesService` | Builds the `ReleaseApproval` typed data (deadline = settlement expiry), verifies a signature recovers to the reviewer's wallet and that the wallet is a registered approver, and assembles the `release` call. For linked commitments only signed approvals count towards the quorum. |
+| `FaucetService` | Mints `FAUCET_AMOUNT` test tokens to the caller's wallet, once per cooldown. Test chains only. |
+
+Endpoints (`/api/chain`): `GET config` (public; no secrets), `GET status`,
+`POST status/verify` (admin), `POST faucet`, `GET commitments/:id/registration`,
+`GET commitments/:id/activity`, `GET migrations/:id/release-approval`,
+`POST migrations/:id/release-signature`, `GET executions/:id/release-package`,
+`POST events/:id/verify`. Approving a migration of a linked commitment
+(`POST /migrations/:id/approvals` with `APPROVE`) requires `releaseSignature`.
+
+Chain reaction safety: on-chain parent ids are always lower than child ids (a
+parent must exist when a child is registered), a commitment leaves ACTIVE
+once, and `ChainTransaction` allows one live trigger per commitment, so
+neither duplicate nor circular execution is possible.
+
+### Frontend
+
+- `lib/chain/WalletProvider.tsx`: account and network of the injected wallet
+  next to `GET /chain/config`; `ready` only when the wallet is the signed-in
+  account on the configured chain. Network switch with
+  `wallet_switchEthereumChain`, falling back to `wallet_addEthereumChain`.
+  Disconnect revokes the site permission (where supported) and signs out.
+- Top bar: network badge (wrong network → switch button); account menu with
+  test-token balance, faucet and disconnect.
+- Commitment page, "On-chain escrow" card: register (parameters prepared and
+  pre-checked by the backend), activate, approve + deposit, cancel, refund,
+  contract-read escrow balance, and the activity recorded from final blocks.
+- Migration review: "Sign and approve" requests an `eth_signTypedData_v4`
+  release signature; a separate card adds one for an earlier approval.
+- Execution page: "Submit release transaction" from the release package.
+- Event page: verification badge and "Verify now".
+- Every wallet transaction is simulated first, then shown as *pending* with its
+  hash, *included in block N*, and only shown as confirmed once the backend
+  listener has recorded it.
+
+ethers is loaded on demand, so read-only pages do not download it.
+
+## Running locally against Hardhat
+
+```bash
+cd blockchain && npx hardhat node
+```
+
+```bash
+cd blockchain && npx hardhat run scripts/deploy.ts --network localhost
+```
+
+Then set in `backend/.env`: `BLOCKCHAIN_ENABLED=true`, `CHAIN_ID=31337`,
+`CHAIN_RPC_URL=http://127.0.0.1:8545`, the three addresses and start block
+from `blockchain/deployments/localhost.json`, `CHAIN_FINALITY=2`, and the
+oracle/faucet keys of the Hardhat development accounts you granted roles to.
+Hardhat only mines on transactions; with confirmations-based finality, blocks
+become final as later blocks are mined.
+
+## Polygon Amoy
+
+Prepared, not executed. To go live on Amoy (chain 80002):
+
+1. Fund a testnet-only deployer and oracle account with POL.
+2. `NEXORA_CONFIRM_DEPLOY=amoy NEXORA_EVENT_ORACLE=<oracle address> npx hardhat run scripts/deploy.ts --network amoy`
+   (the script refuses without the confirmation and checks the network).
+3. Configure the backend as above with `CHAIN_ID=80002`, an Amoy RPC URL,
+   `CHAIN_FINALITY=finalized`, and separate oracle and relayer keys.
+4. On start the backend checks the RPC's chain id, contract code and roles
+   before reading anything (`GET /api/chain/status` shows the result).
+5. Make one real registration, deposit and release and check them on
+   Polygonscan before announcing Amoy support.
+
+## Tests
+
+- `blockchain/`: 62 contract tests (`npx hardhat test`).
+- `backend/test/blockchain.e2e-spec.ts`: 19 integration tests against a real
+  Hardhat node: wrong chain id, EOA and swapped addresses, over-privileged
+  keys, squatted and mismatched registrations, unconfirmed (non-final) logs,
+  foreign-contract logs, duplicate logs and full re-scans, deposit
+  confirmation and creation, bogus deposits, GitHub verification negatives,
+  oracle triggering only after verification, EIP-712 digest equality with the
+  contract, tampered and wrong-signer signatures, relayed and wallet-submitted
+  releases, the parent → child chain reaction (exactly once), cancel and
+  refund.
+- `frontend/src/lib/chain/*.test.ts(x)`: units, network switching, balance
+  reads, typed-data signing, wallet readiness.
+- `frontend/e2e/onchain.mjs`: the whole flow in Chromium against Hardhat, the
+  backend and the app — wrong-network detection and switch, faucet and
+  balance, registration, activation, approve + deposit, GitHub verification
+  and oracle trigger, signed approval, release, and a check that no log was
+  rejected or duplicated:
+
+  ```bash
+  E2E_DATABASE_URL=postgresql://USER@HOST:PORT/postgres npm --prefix frontend run e2e:chain
+  ```
+
+  It creates and drops its own database (`nexora_e2e_<id>`).
+
+## Known limitations
+
+- Polygon Amoy is untested (above).
+- Reorgs deeper than the finality setting are not handled; on Amoy use
+  `finalized`.
+- The on-chain expiry path (`CommitmentExpired`) and a relayer release that
+  reverts are implemented but have no dedicated integration test.

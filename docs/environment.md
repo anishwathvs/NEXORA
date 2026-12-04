@@ -14,13 +14,13 @@ credentials.**
 ## Frontend — `frontend/.env.local`
 
 Only `VITE_*` variables are exposed to the browser, so never put secrets here.
+The chain id, contract addresses, explorer and public RPC come from the
+backend (`GET /api/chain/config`), so the frontend has no chain settings.
 
 | Variable | Default | Description |
 | --- | --- | --- |
 | `VITE_API_BASE_URL` | `/api` | Base URL of the REST API |
 | `VITE_DEV_API_PROXY_TARGET` | `http://localhost:4000` | Vite dev-server proxy target for `/api` |
-| `VITE_CHAIN_ID` | `80002` | Target chain id (Polygon Amoy) |
-| `VITE_EXPLORER_URL` | `https://amoy.polygonscan.com` | Block explorer for transaction and address links |
 
 Open the app on an origin listed in the backend's `CORS_ORIGINS` (by default
 `http://localhost:5173`, not `127.0.0.1`): wallet sign-in from any other
@@ -51,8 +51,26 @@ server with a clear error.
 | `GITHUB_TOKEN` | no | — | GitHub token (rate limits, private repositories) |
 | `GITHUB_TIMEOUT_MS` | no | `5000` | Timeout for GitHub API calls |
 | `RISK_EVENT_WINDOW_DAYS` | no | `90` | Incident look-back window for the Risk Radar |
-| `POLYGON_AMOY_RPC_URL` | later phases | — | Amoy JSON-RPC endpoint |
-| `CHAIN_ID` | no | `80002` | Target chain id |
+| `CHAIN_ID` | no | `80002` | Chain id for sign-in messages and the Blockchain module |
+| `BLOCKCHAIN_ENABLED` | no | `false` | Enables the chain checks, listener, oracle, relayer and faucet |
+| `CHAIN_RPC_URL` | when enabled | — | JSON-RPC endpoint (`POLYGON_AMOY_RPC_URL` is accepted as a fallback) |
+| `COMMITMENT_REGISTRY_ADDRESS` | when enabled | — | From `blockchain/deployments/<network>.json` |
+| `ESCROW_MANAGER_ADDRESS` | when enabled | — | From the same deployment record; must differ from the registry |
+| `TEST_TOKEN_ADDRESS` | no | — | MockERC20 offered in the UI and minted by the faucet |
+| `CHAIN_START_BLOCK` | no | `0` | First block the listener reads (the deployment block) |
+| `CHAIN_FINALITY` | no | `finalized` | `finalized` or a number of confirmations; only final blocks are processed |
+| `CHAIN_POLL_INTERVAL_MS` | no | `15000` | Listener/relayer interval; `0` disables the background loop |
+| `CHAIN_LOG_BLOCK_RANGE` | no | `2000` | Max blocks per `eth_getLogs` |
+| `CHAIN_PUBLIC_RPC_URL` | no | Amoy public RPC on 80002 | RPC offered to wallets that do not know the chain |
+| `CHAIN_EXPLORER_URL` | no | Amoy Polygonscan on 80002 | Explorer used for transaction links |
+| `ORACLE_PRIVATE_KEY` | no | — | **Secret.** Event oracle; must hold `TRIGGER_ROLE` and no admin role. Without it, no oracle triggers |
+| `RELAYER_PRIVATE_KEY` | no | — | **Secret.** Submits `triggerByParent` and releases; must hold no role. Must differ from the oracle key in production |
+| `FAUCET_PRIVATE_KEY` | no | — | **Secret.** MockERC20 owner; refused unless `CHAIN_ID` is 80002, 31337 or 1337 |
+| `FAUCET_AMOUNT` | no | `1000` | Whole tokens minted per faucet request |
+| `FAUCET_COOLDOWN_SECONDS` | no | `3600` | Per-user faucet cooldown |
+
+Keys are validated for format only and never echoed in errors or API
+responses. `GET /api/chain/config` returns only public values.
 
 `DATABASE_URL` is read by both the Prisma CLI (`prisma.config.ts`) and the API.
 The API starts without it and reports `database.configured: false` on

@@ -21,7 +21,9 @@ TEST_DATABASE_URL=postgresql://USER:PASSWORD@localhost:5432/nexora_test npm run 
 
 The e2e suites migrate and **truncate** `TEST_DATABASE_URL`; its database name
 must contain `test`. Without it, database-backed suites are skipped with a
-warning.
+warning. `test/blockchain.e2e-spec.ts` also starts a Hardhat node (port 8547)
+and deploys the contracts from `../blockchain/artifacts`, so run
+`npx hardhat compile` in `blockchain/` first.
 
 | Script | Purpose |
 | --- | --- |
@@ -48,10 +50,12 @@ src/
   prisma/                 PrismaService (global), owns the PrismaClient
   health/                 GET /api/health — API + database status (public)
   modules/                domain modules (one folder per bounded context)
+  modules/blockchain/     chain checks, log listener, event handlers, registration
+                          verifier, event verification, oracle/relayer, faucet
   generated/prisma/       generated Prisma client (git-ignored)
 prisma/schema.prisma      data model
 prisma/migrations/        SQL migrations (incl. CHECK constraints)
-test/                     e2e suites (acceptance workflow, health)
+test/                     e2e suites (acceptance workflow, health, blockchain on Hardhat)
 prisma.config.ts          Prisma CLI config (schema path, migrations, DATABASE_URL)
 ```
 

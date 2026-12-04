@@ -91,12 +91,25 @@ try {
     process.exitCode = 0;
   } else {
     // ─── Deploy ────────────────────────────────────────────────────────────
+    // The listener starts reading logs here (CHAIN_START_BLOCK).
+    const startBlock = await ethers.provider.getBlockNumber();
+    // A local node starts from an empty chain each time, so a journal from an
+    // earlier run would point at contracts that no longer exist. Public
+    // networks keep Ignition's default journal, which makes re-runs resume.
+    const deploymentId = target.live ? undefined : `${networkName}-${Date.now()}`;
     const { registry, escrow } = await ignition.deploy(NexoraModule, {
       parameters: { Nexora: { admin, eventOracle } },
       displayUi: true,
+      deploymentId,
     });
     const token = deployMockToken
-      ? (await ignition.deploy(MockTokenModule, { parameters: { NexoraMockToken: { owner: admin } }, displayUi: true })).token
+      ? (
+          await ignition.deploy(MockTokenModule, {
+            parameters: { NexoraMockToken: { owner: admin } },
+            displayUi: true,
+            deploymentId,
+          })
+        ).token
       : null;
 
     // ─── Post-deployment checks ────────────────────────────────────────────
@@ -116,6 +129,7 @@ try {
       network: networkName,
       chainId: Number(chainId),
       deployedAt: new Date().toISOString(),
+      startBlock,
       admin,
       eventOracle,
       contracts: {

@@ -100,7 +100,12 @@ MIGRATION_SUBMITTED → EXPIRED`; `DRAFT / ACTIVE → CANCELLED`.
 | POST | `/migrations/:id/refresh-metadata` | involved maintainer | Re-fetch PR metadata |
 | POST | `/migrations/:id/approvals` | upstream or sponsor maintainer | `{ decision: APPROVE \| REQUEST_CHANGES \| REJECT, comment? }`. Not allowed: the submitter, downstream maintainers, admins without maintainership. Reaching `requiredApprovals` approves the commitment and creates a `PENDING` execution |
 | GET | `/migrations/:id/approvals` | user | |
-| GET | `/migrations/:id/approvals/eligibility` | user | `{ canReview, asProjectId, reason }` using the same rules as the POST |
+| GET | `/migrations/:id/approvals/eligibility` | user | `{ canReview, asProjectId, reason, requiresReleaseSignature }` using the same rules as the POST |
+
+For a commitment registered on-chain, `APPROVE` also requires
+`releaseSignature`: the reviewer's EIP-712 `ReleaseApproval` signature, from a
+wallet registered as an on-chain approver. Only signed approvals count towards
+the quorum. Other decisions delete the reviewer's stored signature.
 
 ## Escrow & executions
 
@@ -113,9 +118,31 @@ MIGRATION_SUBMITTED → EXPIRED`; `DRAFT / ACTIVE → CANCELLED`.
 | GET | `/executions/:id` | user | With migration, approvals (with the approver's public identity) and chain-reaction events |
 
 Escrow confirmation and execution submit/confirm/fail are **not** HTTP routes:
-they are service hooks (`EscrowService.confirmRecord`,
-`ExecutionsService.markSubmitted/markConfirmed/markFailed`) reserved for the
-blockchain integration, so no client can claim an on-chain confirmation.
+they are driven only by the chain listener and relayer
+(`EscrowService.confirmRecord`/`createConfirmedFromChain`,
+`ExecutionsService.markSubmitted/markConfirmed/markFailed`), so no client can
+claim an on-chain confirmation. A deposit recorded through the API stays
+`PENDING_CONFIRMATION` until its `Deposited` log is final, and becomes
+`FAILED` if its transaction reverted or deposited elsewhere.
+
+## Chain
+
+Available when `BLOCKCHAIN_ENABLED=true`. Otherwise `config` reports
+`enabled: false`; endpoints that need the chain answer 409 (disabled) or 503
+(RPC unreachable or the network checks failed), with the reason.
+
+| Method | Path | Access | Description |
+| --- | --- | --- | --- |
+| GET | `/chain/config` | public | Chain id and name, contract and test-token addresses, EIP-712 domain, finality, public RPC/explorer, faucet availability. No secrets |
+| GET | `/chain/status` | user | Network check result, listener cursor, processed-log counts, recent rejections, open backend transactions |
+| POST | `/chain/status/verify` | admin | Re-run the network, code and role checks |
+| POST | `/chain/faucet` | user | Mint test tokens to the caller's wallet (test chains; one per cooldown, 429 otherwise) → `{ txHash, … }` |
+| GET | `/chain/commitments/:id/registration` | user | `register` parameters for the commitment plus `blockers`; `parentCommitmentId` optional |
+| GET | `/chain/commitments/:id/activity` | user | On-chain link and status, processed logs and backend transactions |
+| GET | `/chain/migrations/:id/release-approval` | user | EIP-712 typed data to sign, whether the caller is a registered approver, and when they signed |
+| POST | `/chain/migrations/:id/release-signature` | reviewer who approved | `{ signature }` for an approval given without one |
+| GET | `/chain/executions/:id/release-package` | user | Collected signatures and the ready-to-send `release` call, or `blockers` |
+| POST | `/chain/events/:id/verify` | user | Check the event's facts against GitHub (or the chain) → `{ status, detail }` |
 
 ## Analysis
 
