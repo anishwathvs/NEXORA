@@ -157,7 +157,7 @@ export class EscrowService {
    */
   async confirmRecord(
     recordId: string,
-    confirmation: { blockNumber: bigint },
+    confirmation: { blockNumber: bigint; logIndex?: number },
     db?: Db,
   ) {
     const run = async (tx: Db) => {
@@ -166,6 +166,7 @@ export class EscrowService {
         data: {
           status: 'CONFIRMED',
           blockNumber: confirmation.blockNumber,
+          logIndex: confirmation.logIndex,
           confirmedAt: new Date(),
         },
       });
@@ -186,6 +187,80 @@ export class EscrowService {
       return this.recomputeFunding(tx, record.commitmentId);
     };
     return db ? run(db) : this.prisma.client.$transaction(run);
+  }
+
+  /**
+   * Records an escrow movement read from a final, verified chain log
+   * (DEPOSIT, RELEASE or REFUND) when no API-recorded record exists for it.
+   * Idempotent per (txHash, logIndex). Only the blockchain listener calls
+   * this; it is not exposed over HTTP.
+   */
+  async createConfirmedFromChain(
+    db: Db,
+    input: {
+      commitmentId: string;
+      type: 'DEPOSIT' | 'RELEASE' | 'REFUND';
+      amount: string;
+      tokenAddress: string;
+      fromAddress: string;
+      toAddress: string;
+      chainId: number;
+      txHash: string;
+      logIndex: number;
+      blockNumber: bigint;
+    },
+  ) {
+    const existing = await db.escrowRecord.findUnique({
+      where: { txHash_logIndex: { txHash: input.txHash, logIndex: input.logIndex } },
+    });
+    if (existing) return { record: existing, created: false };
+    const commitment = await db.commitment.findUniqueOrThrow({
+      where: { id: input.commitmentId },
+      select: { tokenSymbol: true },
+    });
+    const record = await db.escrowRecord.create({
+      data: {
+        ...input,
+        tokenSymbol: commitment.tokenSymbol,
+        status: 'CONFIRMED',
+        confirmedAt: new Date(),
+      },
+    });
+    await this.audit.record(db, {
+      actorId: null,
+      action: `escrow.${input.type.toLowerCase()}_confirmed_from_chain`,
+      entityType: 'EscrowRecord',
+      entityId: record.id,
+      metadata: {
+        commitmentId: input.commitmentId,
+        amount: input.amount,
+        txHash: input.txHash,
+        logIndex: input.logIndex,
+        blockNumber: input.blockNumber.toString(),
+      },
+    });
+    await this.recomputeFunding(db, input.commitmentId);
+    return { record, created: true };
+  }
+
+  /**
+   * Marks an API-recorded record FAILED when the chain shows something else
+   * for its transaction (wrong amount or commitment, reverted, or no deposit).
+   */
+  async failRecord(db: Db, recordId: string, reason: string) {
+    const updated = await db.escrowRecord.updateMany({
+      where: { id: recordId, status: 'PENDING_CONFIRMATION' },
+      data: { status: 'FAILED' },
+    });
+    if (updated.count !== 1) return false;
+    await this.audit.record(db, {
+      actorId: null,
+      action: 'escrow.record_failed',
+      entityType: 'EscrowRecord',
+      entityId: recordId,
+      metadata: { reason: reason.slice(0, 500) },
+    });
+    return true;
   }
 
   async recomputeFunding(db: Db, commitmentId: string) {

@@ -192,11 +192,17 @@ export class ExecutionsService {
    * Records an on-chain confirmation and then lets the Chain Reaction Engine
    * activate commitments that depend on this migration.
    */
-  async markConfirmed(id: string, confirmation: { blockNumber: bigint }) {
+  async markConfirmed(
+    id: string,
+    confirmation: { blockNumber: bigint; txHash?: string },
+  ) {
     const execution = await this.prisma.client.$transaction(async (tx) => {
       const confirmed = await this.claim(tx, id, 'SUBMITTED', {
         status: 'CONFIRMED',
         blockNumber: confirmation.blockNumber,
+        // The settling transaction can differ from the one first submitted
+        // (anyone may submit a release); record the one that succeeded.
+        ...(confirmation.txHash ? { txHash: confirmation.txHash } : {}),
         confirmedAt: new Date(),
       });
       await this.commitments.transition(

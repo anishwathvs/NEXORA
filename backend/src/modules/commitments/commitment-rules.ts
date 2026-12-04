@@ -22,7 +22,8 @@ export const COMMITMENT_TRANSITIONS: Record<
   TRIGGERED: ['MIGRATION_SUBMITTED', 'EXPIRED'],
   // Back to TRIGGERED when reviewers reject or request changes.
   MIGRATION_SUBMITTED: ['APPROVED', 'TRIGGERED', 'EXPIRED'],
-  APPROVED: ['EXECUTING'],
+  // EXPIRED when the on-chain settlement window closes before release.
+  APPROVED: ['EXECUTING', 'EXPIRED'],
   // Back to APPROVED when an on-chain execution fails and must be retried.
   EXECUTING: ['EXECUTED', 'APPROVED'],
   EXECUTED: [],

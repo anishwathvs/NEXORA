@@ -9,6 +9,11 @@ const reviewSchema = z
   .object({
     decision: z.enum(['APPROVE', 'REQUEST_CHANGES', 'REJECT']),
     comment: z.string().trim().min(1).max(2000).optional(),
+    releaseSignature: z
+      .string()
+      .trim()
+      .regex(/^0x[0-9a-fA-F]{130,1998}$/, 'must be a 0x-prefixed hex signature')
+      .optional(),
   })
   .strict();
 

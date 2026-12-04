@@ -69,6 +69,7 @@ describe('GithubService', () => {
     expect(await service().fetchPullRequest('o', 'r', 9)).toEqual({
       ok: false,
       error: expect.stringMatching(/404/),
+      status: 404,
     });
     vi.stubGlobal(
       'fetch',
@@ -80,5 +81,27 @@ describe('GithubService', () => {
       ok: false,
       error: expect.stringMatching(/network down/),
     });
+  });
+
+  it('reads releases, advisories and repositories for event verification', async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.endsWith('/releases/tags/v2.0.0'))
+        return Response.json({ tag_name: 'v2.0.0', draft: false, prerelease: false, published_at: '2026-01-01T00:00:00Z', html_url: 'h' });
+      if (url.endsWith('/security-advisories/GHSA-abcd-efgh-ijkl'))
+        return Response.json({ ghsa_id: 'GHSA-abcd-efgh-ijkl', state: 'published', severity: 'high', published_at: null, html_url: 'h' });
+      if (url.endsWith('/repos/o/r')) return Response.json({ full_name: 'o/r', archived: true, html_url: 'h' });
+      return new Response('{}', { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await service().fetchRelease('o', 'r', 'v2.0.0')).toEqual({
+      ok: true,
+      data: { tagName: 'v2.0.0', draft: false, prerelease: false, publishedAt: '2026-01-01T00:00:00Z', htmlUrl: 'h' },
+    });
+    expect(await service().fetchAdvisory('o', 'r', 'GHSA-abcd-efgh-ijkl')).toMatchObject({
+      ok: true,
+      data: { state: 'published', severity: 'high' },
+    });
+    expect(await service().fetchRepository('o', 'r')).toMatchObject({ ok: true, data: { archived: true } });
+    expect(await service().fetchRelease('o', 'r', 'missing')).toMatchObject({ ok: false, status: 404 });
   });
 });

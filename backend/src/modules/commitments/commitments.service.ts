@@ -271,6 +271,10 @@ export class CommitmentsService {
     await this.access.assertCanManage(current.sponsorProjectId, user);
     if (current.status !== 'DRAFT')
       throw new ConflictException('Only DRAFT commitments can be edited');
+    if (current.onchainId !== null)
+      throw new ConflictException(
+        'This commitment is registered on-chain; its terms can no longer change',
+      );
 
     const merged: CreateCommitmentDto = {
       title: dto.title ?? current.title,
@@ -488,6 +492,12 @@ export class CommitmentsService {
     await this.access.assertCanManage(commitment.sponsorProjectId, user, {
       requireActive: false,
     });
+    if (commitment.onchainId !== null)
+      // Escrowed funds are refunded only by the contract; the listener
+      // records the cancellation once the sponsor's transaction is final.
+      throw new ConflictException(
+        'This commitment is registered on-chain: cancel it from the sponsor wallet',
+      );
     return this.prisma.client.$transaction((tx) =>
       this.transition(tx, id, ['DRAFT', 'ACTIVE'], 'CANCELLED', {
         actorId: user.id,

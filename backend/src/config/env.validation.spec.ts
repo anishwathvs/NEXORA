@@ -25,6 +25,66 @@ describe('validateEnv', () => {
       AUTH_URI: 'http://localhost:5173',
       AUTH_RATE_LIMIT_PER_MINUTE: 20,
       TRUST_PROXY: false,
+      CHAIN: expect.objectContaining({ enabled: false, chainId: 80002 }),
+    });
+  });
+
+  describe('blockchain settings', () => {
+    const KEY = `0x${'11'.repeat(32)}`;
+    const ADDR_A = `0x${'aa'.repeat(20)}`;
+    const ADDR_B = `0x${'bb'.repeat(20)}`;
+    const enabled = {
+      JWT_SECRET: SECRET,
+      BLOCKCHAIN_ENABLED: 'true',
+      CHAIN_RPC_URL: 'http://127.0.0.1:8545',
+      COMMITMENT_REGISTRY_ADDRESS: ADDR_A,
+      ESCROW_MANAGER_ADDRESS: ADDR_B.toUpperCase().replace('0X', '0x'),
+    };
+
+    it('is disabled by default with safe defaults', () => {
+      const { CHAIN } = validateEnv({ JWT_SECRET: SECRET });
+      expect(CHAIN).toMatchObject({
+        enabled: false,
+        finality: 'finalized',
+        pollIntervalMs: 15000,
+        startBlock: 0,
+        explorerUrl: 'https://amoy.polygonscan.com',
+      });
+      expect(CHAIN.oraclePrivateKey).toBeUndefined();
+    });
+
+    it('requires RPC and contract addresses when enabled, and lower-cases addresses', () => {
+      expect(() => validateEnv({ JWT_SECRET: SECRET, BLOCKCHAIN_ENABLED: 'true' })).toThrow(
+        /CHAIN_RPC_URL, COMMITMENT_REGISTRY_ADDRESS, ESCROW_MANAGER_ADDRESS/,
+      );
+      const { CHAIN } = validateEnv({ ...enabled, CHAIN_FINALITY: '3', CHAIN_START_BLOCK: '42' });
+      expect(CHAIN).toMatchObject({ enabled: true, escrowAddress: ADDR_B, finality: 3, startBlock: 42 });
+    });
+
+    it('rejects malformed values without echoing secrets', () => {
+      expect(() => validateEnv({ ...enabled, COMMITMENT_REGISTRY_ADDRESS: `0x${'0'.repeat(40)}` })).toThrow(/non-zero/);
+      expect(() => validateEnv({ ...enabled, ESCROW_MANAGER_ADDRESS: ADDR_A })).toThrow(/must differ/);
+      expect(() => validateEnv({ ...enabled, CHAIN_FINALITY: 'soon' })).toThrow(/CHAIN_FINALITY/);
+      expect(() => validateEnv({ ...enabled, CHAIN_RPC_URL: 'ftp://x' })).toThrow(/CHAIN_RPC_URL/);
+      let message = '';
+      try {
+        validateEnv({ ...enabled, RELAYER_PRIVATE_KEY: 'secret-value-123' });
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      expect(message).toMatch(/RELAYER_PRIVATE_KEY/);
+      expect(message).not.toContain('secret-value-123');
+    });
+
+    it('refuses the same oracle and relayer key in production', () => {
+      const keys = { ORACLE_PRIVATE_KEY: KEY, RELAYER_PRIVATE_KEY: KEY };
+      expect(() => validateEnv({ ...enabled, ...keys, NODE_ENV: 'production' })).toThrow(/different keys/);
+      expect(validateEnv({ ...enabled, ...keys }).CHAIN.relayerPrivateKey).toBe(KEY);
+    });
+
+    it('allows the faucet only on test chains', () => {
+      expect(() => validateEnv({ ...enabled, CHAIN_ID: '137', FAUCET_PRIVATE_KEY: KEY })).toThrow(/test chains/);
+      expect(validateEnv({ ...enabled, CHAIN_ID: '31337', FAUCET_PRIVATE_KEY: KEY }).CHAIN.faucetPrivateKey).toBe(KEY);
     });
   });
 

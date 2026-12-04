@@ -168,7 +168,7 @@ describe.skipIf(!hasTestDatabase)('Frontend support endpoints (e2e)', () => {
     expect(mine.body.items[0].commitment).toMatchObject({ id: ids.c, requiredApprovals: 1 });
 
     const ok = await api(app, rev).get(`/migrations/${pr.body.id}/approvals/eligibility`).expect(200);
-    expect(ok.body).toEqual({ canReview: true, asProjectId: ids.lib, reason: null });
+    expect(ok.body).toEqual({ canReview: true, asProjectId: ids.lib, reason: null, requiresReleaseSignature: false });
     const no = await api(app, down).get(`/migrations/${pr.body.id}/approvals/eligibility`).expect(200);
     expect(no.body.canReview).toBe(false);
     expect(no.body.reason).toMatch(/your own submission|downstream/);

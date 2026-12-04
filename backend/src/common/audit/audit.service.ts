@@ -17,7 +17,11 @@ export interface AuditEntry {
     | 'Event'
     | 'MigrationPR'
     | 'Approval'
-    | 'Execution';
+    | 'Execution'
+    | 'ProcessedLog'
+    | 'ChainTransaction'
+    | 'ReleaseSignature'
+    | 'ContractDeployment';
   entityId: string;
   metadata?: Prisma.InputJsonValue;
 }

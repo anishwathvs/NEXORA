@@ -410,7 +410,10 @@ model EscrowRecord {
   fromAddress  String?            @db.VarChar(42)
   toAddress    String?            @db.VarChar(42)
   chainId      Int
-  txHash       String?            @unique @db.VarChar(66)
+  txHash       String?            @db.VarChar(66)
+  /// Log index of the confirming chain event; null until confirmed on-chain.
+  /// API-recorded deposits are unique per txHash (partial index in SQL).
+  logIndex     Int?
   blockNumber  BigInt?
   recordedById String?            @db.Uuid
   confirmedAt  DateTime?
@@ -420,6 +423,7 @@ model EscrowRecord {
   commitment Commitment @relation(fields: [commitmentId], references: [id], onDelete: Restrict)
   recordedBy User?      @relation(fields: [recordedById], references: [id], onDelete: SetNull)
 
+  @@unique([txHash, logIndex])
   @@index([commitmentId, status])
 }
 
@@ -529,7 +533,8 @@ model Execution {
   tokenSymbol      String          @db.VarChar(16)
   recipientAddress String?         @db.VarChar(42)
   chainId          Int
-  txHash           String?         @unique @db.VarChar(66)
+  /// One transaction may settle several commitments, so not unique.
+  txHash           String?         @db.VarChar(66)
   blockNumber      BigInt?
   failureReason    String?         @db.VarChar(500)
   triggeredById    String?         @db.Uuid
@@ -546,6 +551,7 @@ model Execution {
 
   @@index([commitmentId])
   @@index([status])
+  @@index([txHash])
 }
 
 model Notification {

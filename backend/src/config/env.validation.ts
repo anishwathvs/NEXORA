@@ -28,6 +28,204 @@ export interface EnvironmentVariables {
   AUTH_URI: string;
   AUTH_RATE_LIMIT_PER_MINUTE: number;
   TRUST_PROXY: boolean;
+  /** Validated blockchain settings; `enabled: false` when not configured. */
+  CHAIN: ChainSettings;
+}
+
+/**
+ * Blockchain integration settings (docs/blockchain-integration.md).
+ * Private keys are kept here only to build signers; they are never logged,
+ * returned by any endpoint or written to the database.
+ */
+export interface ChainSettings {
+  enabled: boolean;
+  chainId: number;
+  rpcUrl?: string;
+  registryAddress?: string;
+  escrowAddress?: string;
+  /** Test token offered by the faucet (MockERC20). */
+  testTokenAddress?: string;
+  startBlock: number;
+  /** "finalized" block tag, or a fixed number of confirmations. */
+  finality: 'finalized' | number;
+  /** 0 disables the background timers (listener and relayer run on demand). */
+  pollIntervalMs: number;
+  logBlockRange: number;
+  /** TRIGGER_ROLE key: may only start settlement windows. */
+  oraclePrivateKey?: string;
+  /** Holds no authority: submits releases and chain-reaction triggers. */
+  relayerPrivateKey?: string;
+  /** MockERC20 owner key; only honoured on test chains. */
+  faucetPrivateKey?: string;
+  faucetAmount: string;
+  faucetCooldownSeconds: number;
+  explorerUrl?: string;
+  /** RPC URL wallets may be pointed at (shown to browsers; never CHAIN_RPC_URL). */
+  publicRpcUrl?: string;
+}
+
+/** Chains where the MockERC20 faucet may run (Hardhat, Ganache, Polygon Amoy). */
+export const TEST_CHAIN_IDS: readonly number[] = [31337, 1337, 80002];
+
+function parseNonNegativeInt(
+  raw: unknown,
+  name: string,
+  fallback: number,
+): number {
+  if (raw === undefined || raw === '') return fallback;
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new Error(
+      `${name} must be a non-negative integer (received ${JSON.stringify(raw)})`,
+    );
+  }
+  return value;
+}
+
+function optionalAddress(raw: unknown, name: string): string | undefined {
+  const value = optionalString(raw);
+  if (value === undefined) return undefined;
+  if (!/^0x[0-9a-fA-F]{40}$/.test(value) || /^0x0{40}$/.test(value)) {
+    throw new Error(`${name} must be a non-zero 0x-prefixed address`);
+  }
+  return value.toLowerCase();
+}
+
+function optionalPrivateKey(raw: unknown, name: string): string | undefined {
+  const value = optionalString(raw);
+  if (value === undefined) return undefined;
+  // Never echo the value in the error.
+  if (!/^0x[0-9a-fA-F]{64}$/.test(value) || /^0x0{64}$/.test(value)) {
+    throw new Error(`${name} must be a 0x-prefixed 32-byte hex private key`);
+  }
+  return value;
+}
+
+function parseChainSettings(
+  config: Record<string, unknown>,
+  chainId: number,
+  nodeEnv: NodeEnv,
+): ChainSettings {
+  const enabled = optionalString(config.BLOCKCHAIN_ENABLED) === 'true';
+  const rpcUrl =
+    optionalString(config.CHAIN_RPC_URL) ??
+    optionalString(config.POLYGON_AMOY_RPC_URL);
+  if (rpcUrl && !/^(https?|wss?):\/\//.test(rpcUrl)) {
+    throw new Error('CHAIN_RPC_URL must be an http(s) or ws(s) URL');
+  }
+  const finalityRaw = optionalString(config.CHAIN_FINALITY) ?? 'finalized';
+  let finality: ChainSettings['finality'];
+  if (finalityRaw === 'finalized') finality = 'finalized';
+  else {
+    const confirmations = Number(finalityRaw);
+    if (!Number.isInteger(confirmations) || confirmations < 1) {
+      throw new Error(
+        'CHAIN_FINALITY must be "finalized" or a positive number of confirmations',
+      );
+    }
+    finality = confirmations;
+  }
+  const faucetAmount = optionalString(config.FAUCET_AMOUNT) ?? '1000';
+  if (!/^\d{1,12}(\.\d{1,18})?$/.test(faucetAmount) || Number(faucetAmount) <= 0) {
+    throw new Error('FAUCET_AMOUNT must be a positive decimal amount');
+  }
+
+  const settings: ChainSettings = {
+    enabled,
+    chainId,
+    rpcUrl,
+    registryAddress: optionalAddress(
+      config.COMMITMENT_REGISTRY_ADDRESS,
+      'COMMITMENT_REGISTRY_ADDRESS',
+    ),
+    escrowAddress: optionalAddress(
+      config.ESCROW_MANAGER_ADDRESS,
+      'ESCROW_MANAGER_ADDRESS',
+    ),
+    testTokenAddress: optionalAddress(
+      config.TEST_TOKEN_ADDRESS,
+      'TEST_TOKEN_ADDRESS',
+    ),
+    startBlock: parseNonNegativeInt(
+      config.CHAIN_START_BLOCK,
+      'CHAIN_START_BLOCK',
+      0,
+    ),
+    finality,
+    pollIntervalMs: parseNonNegativeInt(
+      config.CHAIN_POLL_INTERVAL_MS,
+      'CHAIN_POLL_INTERVAL_MS',
+      15000,
+    ),
+    logBlockRange: parsePositiveInt(
+      config.CHAIN_LOG_BLOCK_RANGE,
+      'CHAIN_LOG_BLOCK_RANGE',
+      2000,
+    ),
+    oraclePrivateKey: optionalPrivateKey(
+      config.ORACLE_PRIVATE_KEY,
+      'ORACLE_PRIVATE_KEY',
+    ),
+    relayerPrivateKey: optionalPrivateKey(
+      config.RELAYER_PRIVATE_KEY,
+      'RELAYER_PRIVATE_KEY',
+    ),
+    faucetPrivateKey: optionalPrivateKey(
+      config.FAUCET_PRIVATE_KEY,
+      'FAUCET_PRIVATE_KEY',
+    ),
+    faucetAmount,
+    faucetCooldownSeconds: parseNonNegativeInt(
+      config.FAUCET_COOLDOWN_SECONDS,
+      'FAUCET_COOLDOWN_SECONDS',
+      3600,
+    ),
+    explorerUrl: (
+      optionalString(config.CHAIN_EXPLORER_URL) ??
+      (chainId === 80002 ? 'https://amoy.polygonscan.com' : undefined)
+    )?.replace(/\/+$/, ''),
+    publicRpcUrl:
+      optionalString(config.CHAIN_PUBLIC_RPC_URL) ??
+      (chainId === 80002 ? 'https://rpc-amoy.polygon.technology' : undefined),
+  };
+  if (settings.publicRpcUrl && !/^https?:\/\//.test(settings.publicRpcUrl)) {
+    throw new Error('CHAIN_PUBLIC_RPC_URL must be an http(s) URL');
+  }
+
+  if (enabled) {
+    const missing = [
+      ['CHAIN_RPC_URL', settings.rpcUrl],
+      ['COMMITMENT_REGISTRY_ADDRESS', settings.registryAddress],
+      ['ESCROW_MANAGER_ADDRESS', settings.escrowAddress],
+    ]
+      .filter(([, value]) => !value)
+      .map(([name]) => name);
+    if (missing.length > 0) {
+      throw new Error(
+        `BLOCKCHAIN_ENABLED=true requires ${missing.join(', ')}`,
+      );
+    }
+    if (settings.registryAddress === settings.escrowAddress) {
+      throw new Error(
+        'COMMITMENT_REGISTRY_ADDRESS and ESCROW_MANAGER_ADDRESS must differ',
+      );
+    }
+    if (
+      settings.oraclePrivateKey &&
+      settings.oraclePrivateKey === settings.relayerPrivateKey &&
+      nodeEnv === 'production'
+    ) {
+      throw new Error(
+        'ORACLE_PRIVATE_KEY and RELAYER_PRIVATE_KEY must be different keys in production',
+      );
+    }
+  }
+  if (settings.faucetPrivateKey && !TEST_CHAIN_IDS.includes(chainId)) {
+    throw new Error(
+      `FAUCET_PRIVATE_KEY is only allowed on test chains (${TEST_CHAIN_IDS.join(', ')})`,
+    );
+  }
+  return settings;
 }
 
 const NODE_ENVS: readonly NodeEnv[] = ['development', 'test', 'production'];
@@ -133,6 +331,8 @@ export function validateEnv(
     }
   }
 
+  const chainId = parsePositiveInt(config.CHAIN_ID, 'CHAIN_ID', 80002);
+
   return {
     NODE_ENV: nodeEnv,
     PORT: parsePort(config.PORT, 'PORT', 4000),
@@ -140,7 +340,7 @@ export function validateEnv(
     CORS_ORIGINS: corsOrigins,
     DATABASE_URL: databaseUrl,
     POLYGON_AMOY_RPC_URL: optionalString(config.POLYGON_AMOY_RPC_URL),
-    CHAIN_ID: parsePositiveInt(config.CHAIN_ID, 'CHAIN_ID', 80002),
+    CHAIN_ID: chainId,
     JWT_SECRET: jwtSecret,
     JWT_EXPIRES_IN_SECONDS: parsePositiveInt(
       config.JWT_EXPIRES_IN_SECONDS,
@@ -175,5 +375,6 @@ export function validateEnv(
       20,
     ),
     TRUST_PROXY: optionalString(config.TRUST_PROXY) === 'true',
+    CHAIN: parseChainSettings(config, chainId, nodeEnv),
   };
 }

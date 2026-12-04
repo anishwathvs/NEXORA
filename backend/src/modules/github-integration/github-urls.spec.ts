@@ -1,4 +1,4 @@
-import { parsePullRequestUrl, parseRepositoryUrl } from './github-urls.js';
+import { parseEvidenceUrl, parsePullRequestUrl, parseRepositoryUrl } from './github-urls.js';
 
 describe('parseRepositoryUrl', () => {
   it('normalises valid repository URLs', () => {
@@ -52,5 +52,26 @@ describe('parsePullRequestUrl', () => {
     ]) {
       expect(parsePullRequestUrl(url)).toBeNull();
     }
+  });
+});
+
+describe('parseEvidenceUrl', () => {
+  it('parses release, advisory and repository evidence', () => {
+    expect(parseEvidenceUrl('https://github.com/Acme/Lib/releases/tag/v2.0.0')).toMatchObject({
+      kind: 'release',
+      fullName: 'acme/lib',
+      tag: 'v2.0.0',
+    });
+    expect(
+      parseEvidenceUrl('https://github.com/acme/lib/security/advisories/GHSA-2xr9-cxqx-mmw6'),
+    ).toMatchObject({ kind: 'advisory', ghsaId: 'GHSA-2xr9-cxqx-mmw6' });
+    expect(parseEvidenceUrl('https://github.com/acme/lib')).toMatchObject({ kind: 'repository' });
+  });
+
+  it('rejects other hosts and malformed evidence', () => {
+    expect(parseEvidenceUrl('https://gitlab.com/acme/lib/releases/tag/v1')).toBeNull();
+    expect(parseEvidenceUrl('http://github.com/acme/lib')).toBeNull();
+    expect(parseEvidenceUrl('https://github.com/acme/lib/security/advisories/CVE-2026-1')).toBeNull();
+    expect(parseEvidenceUrl('https://github.com/acme/lib/issues/1')).toBeNull();
   });
 });

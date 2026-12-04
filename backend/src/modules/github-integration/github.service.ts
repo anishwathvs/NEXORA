@@ -22,7 +22,31 @@ export interface PullRequestMetadata {
 }
 
 export type FetchResult<T> =
-  { ok: true; data: T } | { ok: false; error: string };
+  | { ok: true; data: T }
+  /** `status` is the HTTP status when GitHub answered; absent on network errors. */
+  | { ok: false; error: string; status?: number };
+
+export interface ReleaseMetadata {
+  tagName: string;
+  draft: boolean;
+  prerelease: boolean;
+  publishedAt: string | null;
+  htmlUrl: string;
+}
+
+export interface AdvisoryMetadata {
+  ghsaId: string;
+  state: string;
+  severity: string | null;
+  publishedAt: string | null;
+  htmlUrl: string;
+}
+
+export interface RepositoryMetadata {
+  fullName: string;
+  archived: boolean;
+  htmlUrl: string;
+}
 
 interface GithubPullResponse {
   title: string;
@@ -108,6 +132,88 @@ export class GithubService {
     };
   }
 
+  /** A published release by tag (drafts are only visible with a token). */
+  async fetchRelease(
+    owner: string,
+    repo: string,
+    tag: string,
+  ): Promise<FetchResult<ReleaseMetadata>> {
+    const result = await this.get<{
+      tag_name: string;
+      draft: boolean;
+      prerelease: boolean;
+      published_at: string | null;
+      html_url: string;
+    }>(
+      `${this.repoPath(owner, repo)}/releases/tags/${encodeURIComponent(tag)}`,
+    );
+    if (!result.ok) return result;
+    const r = result.data;
+    return {
+      ok: true,
+      data: {
+        tagName: r.tag_name,
+        draft: Boolean(r.draft),
+        prerelease: Boolean(r.prerelease),
+        publishedAt: r.published_at,
+        htmlUrl: r.html_url,
+      },
+    };
+  }
+
+  /** A repository security advisory (GHSA) published by the repository. */
+  async fetchAdvisory(
+    owner: string,
+    repo: string,
+    ghsaId: string,
+  ): Promise<FetchResult<AdvisoryMetadata>> {
+    const result = await this.get<{
+      ghsa_id: string;
+      state: string;
+      severity: string | null;
+      published_at: string | null;
+      html_url: string;
+    }>(
+      `${this.repoPath(owner, repo)}/security-advisories/${encodeURIComponent(ghsaId)}`,
+    );
+    if (!result.ok) return result;
+    const a = result.data;
+    return {
+      ok: true,
+      data: {
+        ghsaId: a.ghsa_id,
+        state: a.state,
+        severity: a.severity,
+        publishedAt: a.published_at,
+        htmlUrl: a.html_url,
+      },
+    };
+  }
+
+  async fetchRepository(
+    owner: string,
+    repo: string,
+  ): Promise<FetchResult<RepositoryMetadata>> {
+    const result = await this.get<{
+      full_name: string;
+      archived: boolean;
+      html_url: string;
+    }>(this.repoPath(owner, repo));
+    if (!result.ok) return result;
+    return {
+      ok: true,
+      data: {
+        fullName: result.data.full_name,
+        archived: Boolean(result.data.archived),
+        htmlUrl: result.data.html_url,
+      },
+    };
+  }
+
+  private repoPath(owner: string, repo: string) {
+    return `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+  }
+
   private async get<T>(path: string): Promise<FetchResult<T>> {
     try {
       const response = await fetch(`${this.baseUrl}${path}`, {
@@ -123,6 +229,7 @@ export class GithubService {
         return {
           ok: false,
           error: `GitHub API responded ${response.status} for ${path}`,
+          status: response.status,
         };
       }
       return { ok: true, data: (await response.json()) as T };

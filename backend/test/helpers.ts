@@ -7,8 +7,11 @@ import type { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
 import {
   GithubService,
+  type AdvisoryMetadata,
   type FetchResult,
   type PullRequestMetadata,
+  type ReleaseMetadata,
+  type RepositoryMetadata,
 } from '../src/modules/github-integration/github.service.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 
@@ -20,7 +23,30 @@ export const hasTestDatabase = Boolean(process.env.TEST_DATABASE_URL);
  */
 export class FakeGithubService {
   readonly pulls = new Map<string, PullRequestMetadata>();
+  /** Keyed "owner/repo@tag", "owner/repo#GHSA-…" and "owner/repo". */
+  readonly releases = new Map<string, ReleaseMetadata>();
+  readonly advisories = new Map<string, AdvisoryMetadata>();
+  readonly repositories = new Map<string, RepositoryMetadata>();
   calls = 0;
+
+  private found<T>(data: T | undefined): FetchResult<T> {
+    this.calls += 1;
+    return data
+      ? { ok: true, data }
+      : { ok: false, error: 'GitHub API responded 404', status: 404 };
+  }
+
+  async fetchRelease(owner: string, repo: string, tag: string) {
+    return this.found(this.releases.get(`${owner}/${repo}@${tag}`.toLowerCase()));
+  }
+
+  async fetchAdvisory(owner: string, repo: string, ghsaId: string) {
+    return this.found(this.advisories.get(`${owner}/${repo}#${ghsaId}`.toLowerCase()));
+  }
+
+  async fetchRepository(owner: string, repo: string) {
+    return this.found(this.repositories.get(`${owner}/${repo}`.toLowerCase()));
+  }
 
   async fetchPullRequest(
     owner: string,

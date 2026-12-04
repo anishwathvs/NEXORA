@@ -69,3 +69,36 @@ export function parsePullRequestUrl(
   const number = Number(parts[3]);
   return { ...repo, number, prUrl: `${repo.url}/pull/${number}` };
 }
+
+export type GithubEvidenceRef =
+  | (GithubRepositoryRef & { kind: 'repository' })
+  | (GithubRepositoryRef & { kind: 'release'; tag: string })
+  | (GithubRepositoryRef & { kind: 'advisory'; ghsaId: string });
+
+const GHSA = /^GHSA(-[23456789cfghjmpqrvwx]{4}){3}$/i;
+
+/**
+ * Evidence URLs for upstream events:
+ *   https://github.com/<owner>/<repo>                         (repository state)
+ *   https://github.com/<owner>/<repo>/releases/tag/<tag>      (release)
+ *   https://github.com/<owner>/<repo>/security/advisories/<GHSA-id>
+ */
+export function parseEvidenceUrl(input: string): GithubEvidenceRef | null {
+  const parts = parseGithubPath(input);
+  if (!parts || parts.length < 2) return null;
+  const repo = toRepoRef(parts[0], parts[1]);
+  if (!repo) return null;
+  if (parts.length === 2) return { ...repo, kind: 'repository' };
+  if (parts.length >= 5 && parts[2] === 'releases' && parts[3] === 'tag') {
+    const tag = decodeURIComponent(parts.slice(4).join('/'));
+    return tag && tag.length <= 200 ? { ...repo, kind: 'release', tag } : null;
+  }
+  if (
+    parts.length === 5 &&
+    parts[2] === 'security' &&
+    parts[3] === 'advisories' &&
+    GHSA.test(parts[4])
+  )
+    return { ...repo, kind: 'advisory', ghsaId: `GHSA${parts[4].slice(4).toLowerCase()}` };
+  return null;
+}
