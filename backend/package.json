@@ -27,7 +27,8 @@
     "prisma:studio": "prisma studio",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "postinstall": "prisma generate",
-    "prebuild": "prisma generate"
+    "prebuild": "prisma generate",
+    "chain:rescan": "node scripts/chain-rescan.mjs"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.1",

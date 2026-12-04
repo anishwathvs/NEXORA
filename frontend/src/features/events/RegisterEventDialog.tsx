@@ -20,8 +20,11 @@ const MANUAL_EVENT_TYPES: { value: RegisterEventBody['type']; label: string }[] 
 const SEVERITIES: Severity[] = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']
 
 /**
- * Manual event registration. These events are entered by a maintainer (not
- * received from GitHub) and are labelled "Manually registered" everywhere.
+ * Event registration by a maintainer. Without "Verify against GitHub" the
+ * event is MANUAL and labelled "Manually registered" everywhere. With it (only
+ * offered for a github.com source URL) the event is recorded as GITHUB; the
+ * server then fetches the release or advisory from GitHub and marks it
+ * verified only if it matches. The client's claim is never trusted.
  */
 export function RegisterEventDialog({ open, onClose, projectId }: { open: boolean; onClose: () => void; projectId?: string }) {
   const qc = useQueryClient()
@@ -38,10 +41,14 @@ export function RegisterEventDialog({ open, onClose, projectId }: { open: boolea
     previousVersion: '',
     sourceUrl: '',
     externalId: '',
+    fromGithub: false,
     process: true,
   })
   const [err, setErr] = useState<string | null>(null)
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }))
+  // Only a GitHub URL can be checked against GitHub; the server does the check.
+  const githubUrl = /^https:\/\/github\.com\//i.test(f.sourceUrl.trim())
+  const fromGithub = githubUrl && f.fromGithub
 
   const register = useMutation({
     mutationFn: (body: RegisterEventBody) => eventsApi.register(body),
@@ -80,16 +87,23 @@ export function RegisterEventDialog({ open, onClose, projectId }: { open: boolea
       previousVersion: versioned ? opt(f.previousVersion) : undefined,
       sourceUrl: opt(f.sourceUrl),
       externalId: opt(f.externalId),
+      source: fromGithub ? 'GITHUB' : 'MANUAL',
       process: f.process,
     })
   }
 
   return (
-    <Dialog open={open} onClose={onClose} title="Register event manually" width="max-w-2xl">
+    <Dialog open={open} onClose={onClose} title="Register event" width="max-w-2xl">
       <form onSubmit={submit} className="space-y-4" noValidate>
-        <Alert tone="warning" title="Manually registered event">
-          This records an event declared by you, not one received from GitHub. It is labelled as manually registered wherever it appears, and processing it can trigger real commitments.
-        </Alert>
+        {fromGithub ? (
+          <Alert tone="info" title="GitHub event, verified by the server">
+            NEXORA fetches the release or advisory at the source URL from GitHub and checks that it belongs to the project's repository and matches the versions or severity below. Until that check passes the event is shown as unverified, and only a verified event can trigger an on-chain settlement.
+          </Alert>
+        ) : (
+          <Alert tone="warning" title="Manually registered event">
+            This records an event declared by you, not one received from GitHub. It is labelled as manually registered wherever it appears, and processing it can trigger real commitments.
+          </Alert>
+        )}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Project" required hint="Only maintainers can register events for a project.">
             {(p) => (
@@ -144,6 +158,14 @@ export function RegisterEventDialog({ open, onClose, projectId }: { open: boolea
             {(p) => <Input {...p} value={f.externalId} onChange={(e) => set('externalId', e.target.value)} placeholder="GHSA-xxxx or release id" />}
           </Field>
         </div>
+        {githubUrl ? (
+          <Checkbox
+            label="Verify against GitHub"
+            description="Record this as a GitHub event. The server confirms the release or advisory with the GitHub API before it counts as verified."
+            checked={f.fromGithub}
+            onChange={(c) => set('fromGithub', c)}
+          />
+        ) : null}
         <Checkbox
           label="Process immediately"
           description="Evaluate active commitments on this project now. You can also process it later from the event page."

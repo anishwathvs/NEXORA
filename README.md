@@ -124,4 +124,5 @@ keystore for private keys.
 - [Data model](docs/data-model.md) — Prisma models and constraints
 - [Environment](docs/environment.md) — every variable, per package
 - [Design system](docs/design-system.md) — tokens, components, layout
-- [Blockchain integration](docs/blockchain-integration.md) — contract events, approval signatures, listener, oracle/relayer, wallet flows, Amoy runbook
+- [Blockchain integration](docs/blockchain-integration.md) — contract events, approval signatures, listener, oracle/relayer, wallet flows
+- [Polygon Amoy runbook](docs/amoy-deployment.md) — deployment, verification and the real testnet workflow (not yet executed)

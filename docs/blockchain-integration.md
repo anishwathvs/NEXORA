@@ -164,11 +164,16 @@ ERC-1271.
 ## Deployment record
 
 `blockchain/scripts/deploy.ts` writes `blockchain/deployments/<network>.json`
-with the contract addresses, the deployment block and the EIP-712 domain.
-Copy the addresses into `COMMITMENT_REGISTRY_ADDRESS`,
-`ESCROW_MANAGER_ADDRESS` (and `TEST_TOKEN_ADDRESS`) and the block into
-`CHAIN_START_BLOCK`. Keys go in a secret store or a local, git-ignored `.env`,
-never in committed files (see `docs/environment.md`).
+with the contract addresses, the admin, oracle, relayer and token-owner
+addresses, the start block, the EIP-712 domain, and every deployment
+transaction (`futureId`, hash, block, created address). Each transaction is
+re-read from the RPC before it is recorded. `scripts/verify-deployment.ts`
+(`npm run verify:local` / `verify:amoy`) re-checks a record, read-only:
+receipts, created addresses, bytecode, binding, roles and the EIP-712 domain.
+It also prints the backend settings to copy: `COMMITMENT_REGISTRY_ADDRESS`,
+`ESCROW_MANAGER_ADDRESS`, `TEST_TOKEN_ADDRESS` and `CHAIN_START_BLOCK`. Keys
+go in a secret store or a local, git-ignored `.env`, never in committed files
+(see `docs/environment.md`).
 
 ## Implementation
 
@@ -258,17 +263,25 @@ become final as later blocks are mined.
 
 ## Polygon Amoy
 
-Prepared, not executed. To go live on Amoy (chain 80002):
+**Not deployed and not verified.** No Amoy transaction has been made from
+this repository yet. The full procedure is in
+[`docs/amoy-deployment.md`](amoy-deployment.md), with the evidence to record:
+1. keys in the keystore;
+2. a dry run;
+3. a confirmed deployment;
+4. `verify:amoy`;
+5. backend configuration;
+6. the 14-step wallet workflow;
+7. `chain:rescan`.
 
-1. Fund a testnet-only deployer and oracle account with POL.
-2. `NEXORA_CONFIRM_DEPLOY=amoy NEXORA_EVENT_ORACLE=<oracle address> npx hardhat run scripts/deploy.ts --network amoy`
-   (the script refuses without the confirmation and checks the network).
-3. Configure the backend as above with `CHAIN_ID=80002`, an Amoy RPC URL,
-   `CHAIN_FINALITY=finalized`, and separate oracle and relayer keys.
-4. On start the backend checks the RPC's chain id, contract code and roles
-   before reading anything (`GET /api/chain/status` shows the result).
-5. Make one real registration, deposit and release and check them on
-   Polygonscan before announcing Amoy support.
+The tooling it uses has been exercised against a real local Hardhat node only:
+- `deploy.ts` preflight: chain id, minimum balance, separate oracle, relayer
+  and faucet accounts, and gas on each;
+- the post-deployment checks;
+- the transaction record;
+- `verify-deployment.ts`, including a tampered record that fails;
+- `chain:rescan`: a full rewind re-read 12 logs as duplicates and created no rows;
+- a backend restart that resumed from its cursor.
 
 ## Tests
 
@@ -298,7 +311,11 @@ Prepared, not executed. To go live on Amoy (chain 80002):
 
 ## Known limitations
 
-- Polygon Amoy is untested (above).
+- Polygon Amoy is untested (above): no deployment, no transaction.
+- GitHub events are verified by fetching the release or advisory named by the
+  event's source URL from the GitHub API (pull). There is no GitHub webhook
+  receiver; an event is registered in the app (or API) with
+  "Verify against GitHub", then checked server-side.
 - Reorgs deeper than the finality setting are not handled; on Amoy use
   `finalized`.
 - The on-chain expiry path (`CommitmentExpired`) and a relayer release that

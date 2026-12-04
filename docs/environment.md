@@ -95,5 +95,18 @@ Read by `scripts/deploy.ts` (addresses and flags only, never keys):
 | --- | --- |
 | `NEXORA_ADMIN` | Admin of both contracts. Required on Amoy; must be the deployer. Defaults to the deployer locally |
 | `NEXORA_EVENT_ORACLE` | Address granted `TRIGGER_ROLE` (backend event oracle). Required on Amoy |
+| `NEXORA_RELAYER` | Backend relayer address. Optional; when set it must hold no role, differ from the admin on Amoy, and have gas |
 | `NEXORA_DEPLOY_MOCK_TOKEN` | `true` / `false`; default `true` locally, `false` on Amoy |
+| `NEXORA_TOKEN_OWNER` | Owner of the test token (the faucet account that may mint). Default: the admin. On Amoy use a separate account so `FAUCET_PRIVATE_KEY` is never the admin key |
+| `NEXORA_MIN_DEPLOYER_BALANCE` | Minimum deployer balance in POL; default `0.1` on Amoy |
 | `NEXORA_CONFIRM_DEPLOY` | Must equal the network name (`amoy`) to deploy to a public network; otherwise the script is a dry run |
+
+Read by `scripts/verify-deployment.ts` (read-only, no key needed):
+
+| Variable | Description |
+| --- | --- |
+| `NEXORA_RELAYER` | Relayer address to check (else the one in the record) |
+| `NEXORA_INSPECT_COMMITMENTS` | Comma-separated on-chain commitment ids: print status, escrow balances and event history |
+| `NEXORA_INSPECT_TX` | Comma-separated tx hashes: print receipts and decoded NEXORA events |
+
+See [`amoy-deployment.md`](amoy-deployment.md) for the Amoy procedure.

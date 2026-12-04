@@ -11,6 +11,7 @@ export interface RegisterEventBody {
   previousVersion?: string
   sourceUrl?: string
   externalId?: string
+  source?: 'MANUAL' | 'GITHUB'
   process?: boolean
 }
 
