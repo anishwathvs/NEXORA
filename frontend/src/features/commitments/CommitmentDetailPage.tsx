@@ -160,6 +160,8 @@ function CommitmentView({ c }: { c: CommitmentDetail }) {
             </CardBody>
           </Card>
 
+          <MilestonesCard c={c} />
+
           {c.triggeredByEvent ? (
             <Card>
               <CardHeader title="Triggering event" />
@@ -187,7 +189,8 @@ function CommitmentView({ c }: { c: CommitmentDetail }) {
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-[13px] font-medium text-ink">{m.title ?? `${m.repositoryFullName}#${m.prNumber}`}</span>
                         <span className="block text-xs text-ink-muted">
-                          {m.repositoryFullName}#{m.prNumber} · {m.approvals.filter((a) => a.decision === 'APPROVE').length}/{c.requiredApprovals} approvals · {formatDate(m.createdAt)}
+                          {m.repositoryFullName}#{m.prNumber} · {c.milestones.length > 1 ? `Milestone ${m.milestoneIndex + 1} · ` : ''}
+                          {m.approvals.filter((a) => a.decision === 'APPROVE').length}/{c.milestones.find((ms) => ms.index === m.milestoneIndex)?.requiredApprovals ?? c.requiredApprovals} approvals · {formatDate(m.createdAt)}
                         </span>
                       </span>
                       <ReviewStatusBadge value={m.reviewStatus} />
@@ -208,7 +211,10 @@ function CommitmentView({ c }: { c: CommitmentDetail }) {
                   <li key={x.id}>
                     <Link to={`/executions/${x.id}`} className="flex items-center gap-3 px-5 py-3 hover:bg-surface-muted/70">
                       <span className="min-w-0 flex-1 text-[13px]">
-                        <span className="block font-medium text-ink">{formatAmount(x.amount, x.tokenSymbol)}</span>
+                        <span className="block font-medium text-ink">
+                          {formatAmount(x.amount, x.tokenSymbol)}
+                          {c.milestones.length > 1 ? <span className="font-normal text-ink-muted"> · milestone {x.milestoneIndex + 1}</span> : null}
+                        </span>
                         <span className="block text-xs text-ink-muted">{x.txHash ? `tx ${shortHash(x.txHash)}` : 'No transaction yet'} · {formatDateTime(x.createdAt)}</span>
                       </span>
                       <ExecutionStatusBadge value={x.status} />
@@ -323,6 +329,55 @@ function Lifecycle({ status }: { status: CommitmentDetail['status'] }) {
   )
 }
 
+const MILESTONE_TONE: Record<CommitmentDetail['milestones'][number]['status'], 'neutral' | 'blue' | 'success' | 'danger'> = {
+  PENDING: 'neutral',
+  OPEN: 'blue',
+  RELEASED: 'success',
+  EXPIRED: 'danger',
+}
+
+/**
+ * The milestone plan: allocation, deadline and threshold of each milestone,
+ * and its released, refunded and remaining amounts (confirmed records only).
+ */
+function MilestonesCard({ c }: { c: CommitmentDetail }) {
+  if (c.milestones.length === 0) return null
+  const releaseTx = (index: number) => c.executions.find((x) => x.milestoneIndex === index && x.status === 'CONFIRMED')?.txHash ?? null
+  return (
+    <Card data-testid="milestones">
+      <CardHeader
+        title={c.milestones.length > 1 ? `Milestones (${c.milestones.length})` : 'Milestone'}
+        description="Each milestone is approved and paid on its own; an expired milestone's unpaid allocation is refundable to the sponsor."
+      />
+      <ol className="divide-y divide-line">
+        {c.milestones.map((m) => (
+          <li key={m.index} className="space-y-1.5 px-5 py-3 text-[13px]" data-testid={`milestone-${m.index}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-medium text-ink">
+                {m.index + 1}. {m.title}
+              </span>
+              <Badge tone={MILESTONE_TONE[m.status]}>{humanize(m.status)}</Badge>
+            </div>
+            <p className="text-xs text-ink-muted">
+              {formatAmount(m.amount, c.tokenSymbol)} · {m.requiredApprovals} approval(s) · {m.deadlineDays} day(s)
+              {m.deadlineAt ? ` · deadline ${formatDateTime(m.deadlineAt)}` : ' after trigger'}
+            </p>
+            <p className="text-xs text-ink-muted tabular">
+              Released {formatAmount(m.releasedAmount)} · refunded {formatAmount(m.refundedAmount)} · remaining {formatAmount(m.remainingAmount)}
+              {releaseTx(m.index) ? (
+                <>
+                  {' · '}
+                  <TxHash hash={releaseTx(m.index)!} />
+                </>
+              ) : null}
+            </p>
+          </li>
+        ))}
+      </ol>
+    </Card>
+  )
+}
+
 function FundingCard({ c, canRecord }: { c: CommitmentDetail; canRecord: boolean }) {
   const funding = useQuery({ queryKey: queryKeys.commitments.funding(c.id), queryFn: () => commitmentsApi.funding(c.id) })
   const [recording, setRecording] = useState(false)
@@ -353,6 +408,26 @@ function FundingCard({ c, canRecord }: { c: CommitmentDetail; canRecord: boolean
                   { label: 'Funding gap', value: formatAmount(f.fundingGap, f.tokenSymbol) },
                 ]}
               />
+              {f.balances ? (
+                <div data-testid="escrow-balances">
+                  <DescriptionList
+                    columns={3}
+                    items={[
+                      { label: 'Deposited', value: formatAmount(f.balances.deposited) },
+                      { label: 'Released', value: formatAmount(f.balances.released) },
+                      { label: 'Refunded', value: formatAmount(f.balances.refunded) },
+                      { label: 'Locked', value: formatAmount(f.balances.locked) },
+                      { label: 'Refundable', value: formatAmount(f.balances.unlocked) },
+                      { label: 'Held', value: formatAmount(f.balances.held) },
+                    ]}
+                  />
+                  {!f.balances.invariantHolds ? (
+                    <Alert tone="danger" className="mt-3">
+                      Confirmed records do not add up: deposited ≠ released + refunded + held. Rescan the chain before acting on these balances.
+                    </Alert>
+                  ) : null}
+                </div>
+              ) : null}
               {c.fundingStatus !== 'FUNDED' ? (
                 <p className="text-xs text-ink-muted">A commitment is shown as funded only after deposits are confirmed on-chain. Recorded transactions stay pending until then.</p>
               ) : null}

@@ -111,6 +111,16 @@ enum FundingStatus {
   REFUNDED
 }
 
+/// Milestone lifecycle (mirrors CommitmentRegistry.MilestoneStatus).
+/// PENDING until the commitment triggers, then OPEN until its own deadline;
+/// RELEASED (paid, confirmed on-chain) and EXPIRED are terminal.
+enum MilestoneStatus {
+  PENDING
+  OPEN
+  RELEASED
+  EXPIRED
+}
+
 enum EscrowRecordType {
   DEPOSIT
   RELEASE
@@ -184,6 +194,8 @@ enum ChainTransactionKind {
   TRIGGER_BY_PARENT
   RELEASE
   FAUCET
+  /// Permissionless CommitmentRegistry.expireMilestone for a lapsed milestone.
+  EXPIRE_MILESTONE
 }
 
 enum ChainTransactionStatus {
@@ -368,6 +380,9 @@ model Commitment {
   onchainLinkedAt         DateTime?
   /// Registry `expiresAt`: end of the on-chain settlement window.
   settlementExpiresAt     DateTime?
+  /// Registry `parentMilestone`: 0 = trigger on the parent's full execution,
+  /// k = trigger once the parent's milestone k-1 is released.
+  onchainParentMilestone  Int?
 
   triggeredByEventId String?   @db.Uuid
   activatedAt        DateTime?
@@ -391,6 +406,7 @@ model Commitment {
   executions        Execution[]
   chainTransactions ChainTransaction[]
   releaseSignatures ReleaseSignature[]
+  milestones        Milestone[]
 
   @@unique([onchainChainId, onchainId])
   @@index([upstreamProjectId, status, triggerEventType])
@@ -399,26 +415,57 @@ model Commitment {
   @@index([status, deadlineAt])
 }
 
+/// A payable part of a commitment. Every commitment has at least one; a
+/// commitment created without milestones has exactly one, holding its whole
+/// amount, deadline and approval threshold. Released and refunded amounts are
+/// derived from confirmed EscrowRecords, never stored here.
+model Milestone {
+  id                String          @id @default(uuid()) @db.Uuid
+  commitmentId      String          @db.Uuid
+  /// 0-based; the on-chain milestone index.
+  index             Int
+  title             String          @db.VarChar(140)
+  amount            Decimal         @db.Decimal(38, 18)
+  deadlineDays      Int
+  requiredApprovals Int
+  status            MilestoneStatus @default(PENDING)
+  /// Opened at: trigger time + deadlineDays (aligned to the registry once on-chain).
+  deadlineAt        DateTime?
+  /// Migration reference the registry recorded for the release.
+  executionRef      String?         @db.VarChar(66)
+  releasedAt        DateTime?
+  expiredAt         DateTime?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  commitment Commitment @relation(fields: [commitmentId], references: [id], onDelete: Cascade)
+
+  @@unique([commitmentId, index])
+  @@index([status, deadlineAt])
+}
+
 model EscrowRecord {
-  id           String             @id @default(uuid()) @db.Uuid
-  commitmentId String             @db.Uuid
-  type         EscrowRecordType
-  status       EscrowRecordStatus @default(PENDING_CONFIRMATION)
-  amount       Decimal            @db.Decimal(38, 18)
-  tokenSymbol  String             @db.VarChar(16)
-  tokenAddress String?            @db.VarChar(42)
-  fromAddress  String?            @db.VarChar(42)
-  toAddress    String?            @db.VarChar(42)
-  chainId      Int
-  txHash       String?            @db.VarChar(66)
+  id             String             @id @default(uuid()) @db.Uuid
+  commitmentId   String             @db.Uuid
+  type           EscrowRecordType
+  status         EscrowRecordStatus @default(PENDING_CONFIRMATION)
+  amount         Decimal            @db.Decimal(38, 18)
+  tokenSymbol    String             @db.VarChar(16)
+  tokenAddress   String?            @db.VarChar(42)
+  fromAddress    String?            @db.VarChar(42)
+  toAddress      String?            @db.VarChar(42)
+  chainId        Int
+  txHash         String?            @db.VarChar(66)
   /// Log index of the confirming chain event; null until confirmed on-chain.
   /// API-recorded deposits are unique per txHash (partial index in SQL).
-  logIndex     Int?
-  blockNumber  BigInt?
-  recordedById String?            @db.Uuid
-  confirmedAt  DateTime?
-  createdAt    DateTime           @default(now())
-  updatedAt    DateTime           @updatedAt
+  logIndex       Int?
+  blockNumber    BigInt?
+  /// Milestone a RELEASE or REFUND belongs to (null: deposits, cancellations).
+  milestoneIndex Int?
+  recordedById   String?            @db.Uuid
+  confirmedAt    DateTime?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
 
   commitment Commitment @relation(fields: [commitmentId], references: [id], onDelete: Restrict)
   recordedBy User?      @relation(fields: [recordedById], references: [id], onDelete: SetNull)
@@ -477,6 +524,8 @@ model MigrationPR {
   prUrl              String           @db.VarChar(300)
   repositoryFullName String           @db.VarChar(140)
   prNumber           Int
+  /// The milestone this migration completes.
+  milestoneIndex     Int              @default(0)
   title              String?          @db.VarChar(300)
   notes              String?          @db.VarChar(2000)
   reviewStatus       PrReviewStatus   @default(PENDING_REVIEW)
@@ -528,6 +577,8 @@ model Execution {
   id               String          @id @default(uuid()) @db.Uuid
   commitmentId     String          @db.Uuid
   migrationPrId    String?         @db.Uuid
+  /// The milestone this execution pays.
+  milestoneIndex   Int             @default(0)
   status           ExecutionStatus @default(PENDING)
   amount           Decimal         @db.Decimal(38, 18)
   tokenSymbol      String          @db.VarChar(16)
@@ -651,6 +702,8 @@ model ChainTransaction {
   commitmentId  String?                @db.Uuid
   executionId   String?                @db.Uuid
   eventId       String?                @db.Uuid
+  /// Milestone a RELEASE or EXPIRE_MILESTONE transaction settles.
+  milestoneIndex Int?
   requestedById String?                @db.Uuid
   error         String?                @db.VarChar(1000)
   submittedAt   DateTime?
@@ -670,15 +723,17 @@ model ChainTransaction {
 /// EIP-712 ReleaseApproval signature from a registered approver. Verified on
 /// receipt against the approver's wallet; the EscrowManager re-verifies it.
 model ReleaseSignature {
-  id            String   @id @default(uuid()) @db.Uuid
-  migrationPrId String   @db.Uuid
-  commitmentId  String   @db.Uuid
-  approverId    String   @db.Uuid
-  signer        String   @db.VarChar(42)
-  signature     String   @db.VarChar(2000)
+  id             String   @id @default(uuid()) @db.Uuid
+  migrationPrId  String   @db.Uuid
+  commitmentId   String   @db.Uuid
+  approverId     String   @db.Uuid
+  signer         String   @db.VarChar(42)
+  signature      String   @db.VarChar(2000)
+  /// Milestone index bound into the signed ReleaseApproval.
+  milestoneIndex Int      @default(0)
   /// Signed `deadline` (unix seconds).
-  deadline      BigInt
-  createdAt     DateTime @default(now())
+  deadline       BigInt
+  createdAt      DateTime @default(now())
 
   migrationPr MigrationPR @relation(fields: [migrationPrId], references: [id], onDelete: Cascade)
   commitment  Commitment  @relation(fields: [commitmentId], references: [id], onDelete: Restrict)

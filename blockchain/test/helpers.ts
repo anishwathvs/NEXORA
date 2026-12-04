@@ -26,6 +26,7 @@ export const ids = {
 
 export interface ReleaseApproval {
   commitmentId: BigNumberish;
+  milestoneIndex: BigNumberish;
   migrationRef: string;
   recipient: string;
   token: string;
@@ -36,6 +37,7 @@ export interface ReleaseApproval {
 export const RELEASE_APPROVAL_TYPES = {
   ReleaseApproval: [
     { name: 'commitmentId', type: 'uint256' },
+    { name: 'milestoneIndex', type: 'uint256' },
     { name: 'migrationRef', type: 'bytes32' },
     { name: 'recipient', type: 'address' },
     { name: 'token', type: 'address' },
@@ -53,7 +55,7 @@ export async function signRelease(
 ): Promise<string> {
   const domain = {
     name: 'NEXORA Escrow',
-    version: '1',
+    version: '2',
     chainId,
     verifyingContract: await escrow.getAddress(),
   };

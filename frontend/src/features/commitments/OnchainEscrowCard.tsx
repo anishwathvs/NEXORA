@@ -5,7 +5,7 @@ import { Alert, Badge, Button, Card, CardBody, CardHeader, DescriptionList, Fiel
 import { QueryView } from '../../components/QueryView'
 import { chainApi } from '../../lib/api/chain'
 import { queryKeys } from '../../lib/api/queryKeys'
-import type { CommitmentDetail, OnchainActivity, OnchainStatus, RegisterParams } from '../../lib/api/types'
+import type { CommitmentDetail, OnchainActivity, OnchainStatus, RegistrationPlan, RegisterParams } from '../../lib/api/types'
 import { CommitmentRegistryAbi, EscrowManagerAbi, MockERC20Abi } from '../../lib/chain/abi.generated'
 import { useWallet } from '../../lib/chain/context'
 import { readContract } from '../../lib/chain/signer'
@@ -90,30 +90,34 @@ function WalletGate() {
 function Unlinked({ c, a, canSponsor }: { c: CommitmentDetail; a: OnchainActivity; canSponsor: boolean }) {
   const w = useWallet()
   const [parent, setParent] = useState('')
+  const [parentMilestone, setParentMilestone] = useState(0)
   const [planning, setPlanning] = useState(false)
   const plan = useQuery({
-    queryKey: queryKeys.chain.registration(c.id, parent || undefined),
-    queryFn: () => chainApi.registration(c.id, parent || undefined),
+    queryKey: queryKeys.chain.registration(c.id, parent || undefined, parentMilestone),
+    queryFn: () => chainApi.registration(c.id, parent || undefined, parentMilestone),
     enabled: planning,
   })
   const tx = useWalletTx()
   const terminal = ['EXECUTED', 'EXPIRED', 'CANCELLED'].includes(c.status)
   const pendingRegistration = a.logs.find((l) => l.eventName === 'CommitmentRegistered' && l.outcome === 'REJECTED')
 
-  const register = (params: RegisterParams) =>
-    tx.send({
+  const register = (params: RegisterParams, p: RegistrationPlan) => {
+    const base = { ...params, amount: BigInt(params.amount), settlementWindow: BigInt(params.settlementWindow), parentId: BigInt(params.parentId) }
+    if (p.function === 'register' || !p.milestones)
+      return tx.send({ address: w.chain!.contracts!.CommitmentRegistry, abi: CommitmentRegistryAbi, fn: 'register', args: [base] })
+    // With a milestone plan the registry derives the window and threshold.
+    return tx.send({
       address: w.chain!.contracts!.CommitmentRegistry,
       abi: CommitmentRegistryAbi,
-      fn: 'register',
+      fn: 'registerWithMilestones',
       args: [
-        {
-          ...params,
-          amount: BigInt(params.amount),
-          settlementWindow: BigInt(params.settlementWindow),
-          parentId: BigInt(params.parentId),
-        },
+        { ...base, settlementWindow: 0n, requiredApprovals: 0 },
+        p.milestones.map((m) => ({ amount: BigInt(m.amount), settlementWindow: BigInt(m.settlementWindow), requiredApprovals: m.requiredApprovals })),
+        BigInt(p.parentMilestone),
       ],
     })
+  }
+  const parentCandidate = (p: RegistrationPlan) => p.parentCandidates.find((pc) => pc.id === parent)
 
   return (
     <CardBody className="space-y-4 text-[13px]">
@@ -140,11 +144,32 @@ function Unlinked({ c, a, canSponsor }: { c: CommitmentDetail; a: OnchainActivit
                   {p.parentCandidates.length > 0 && c.triggerEventType === 'MIGRATION_COMPLETED' ? (
                     <Field label="Chain reaction parent (optional)" hint="Trigger this commitment on-chain when the parent is executed.">
                       {(f) => (
-                        <Select {...f} value={parent} onChange={(e) => setParent(e.target.value)}>
+                        <Select
+                          {...f}
+                          value={parent}
+                          onChange={(e) => {
+                            setParent(e.target.value)
+                            setParentMilestone(0)
+                          }}
+                        >
                           <option value="">No parent</option>
                           {p.parentCandidates.map((pc) => (
                             <option key={pc.id} value={pc.id}>
                               #{pc.onchainId} · {pc.title}
+                            </option>
+                          ))}
+                        </Select>
+                      )}
+                    </Field>
+                  ) : null}
+                  {parent && (parentCandidate(p)?.milestones.length ?? 0) > 1 ? (
+                    <Field label="Activate after" hint="Trigger when the chosen parent milestone is released, or when the parent is fully executed.">
+                      {(f) => (
+                        <Select {...f} value={String(parentMilestone)} onChange={(e) => setParentMilestone(Number(e.target.value))}>
+                          <option value="0">The whole parent commitment is executed</option>
+                          {parentCandidate(p)!.milestones.map((m) => (
+                            <option key={m.index} value={m.index + 1}>
+                              Parent milestone {m.index + 1}: {m.title}
                             </option>
                           ))}
                         </Select>
@@ -171,12 +196,26 @@ function Unlinked({ c, a, canSponsor }: { c: CommitmentDetail; a: OnchainActivit
                       ]}
                     />
                   ) : null}
+                  {p.milestones && p.milestones.length > 1 && p.token ? (
+                    <ol className="space-y-1 rounded-lg border border-line p-3" data-testid="registration-milestones">
+                      {p.milestones.map((m, i) => (
+                        <li key={i} className="flex justify-between gap-2">
+                          <span>
+                            {i + 1}. {m.title}
+                          </span>
+                          <span className="text-ink-muted">
+                            {formatUnits(BigInt(m.amount), p.token!.decimals)} {p.token!.symbol} · {Number(m.settlementWindow) / 86400} day(s) · {m.requiredApprovals} approval(s)
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                  ) : null}
                   <div className="flex gap-2">
                     <Button
                       icon="link"
                       disabled={!p.ready || !p.params || !w.ready || tx.active || tx.state.phase === 'mined'}
                       loading={tx.active}
-                      onClick={() => p.params && void register(p.params)}
+                      onClick={() => p.params && void register(p.params, p)}
                     >
                       Sign registration
                     </Button>
@@ -226,13 +265,25 @@ function Linked({ c, a }: { c: CommitmentDetail; a: OnchainActivity }) {
   })
 
   const total = o.amount ? BigInt(o.amount) : 0n
-  const remaining = reads.data ? total - reads.data.held : null
   const expiresAt = o.settlementExpiresAt ? new Date(o.settlementExpiresAt).getTime() : null
   const now = useNow()
   const windowOpen = expiresAt === null || now <= expiresAt
+  const units = (v: string) => (reads.data ? (parseUnits(v, reads.data.decimals) ?? 0n) : 0n)
+  // Still to deposit: allocations of milestones not yet settled, less what is held.
+  const openAllocations = c.milestones.filter((m) => m.status === 'PENDING' || m.status === 'OPEN').reduce((sum, m) => sum + units(m.amount), 0n)
+  const remaining = reads.data ? (() => {
+    const r = (c.milestones.length > 0 ? openAllocations : total) - reads.data.held
+    const cap = total - reads.data.held // the contract's own limit
+    return r < cap ? (r > 0n ? r : 0n) : cap
+  })() : null
   const canDeposit = isOwner && (o.status === 'REGISTERED' || o.status === 'ACTIVE' || (o.status === 'TRIGGERED' && windowOpen)) && remaining !== null && remaining > 0n
+  // Expired milestones (or open ones past their deadline, which refund() expires first) free their unpaid allocation.
+  const refundable = c.milestones
+    .filter((m) => m.status === 'EXPIRED' || (m.status === 'OPEN' && m.deadlineAt !== null && now > new Date(m.deadlineAt).getTime()))
+    .reduce((sum, m) => sum + units(m.remainingAmount), 0n)
+  const refundAmount = reads.data ? (o.status === 'CANCELLED' ? reads.data.held : refundable < reads.data.held ? refundable : reads.data.held) : 0n
   const canRefund =
-    isOwner && reads.data !== undefined && reads.data.held > 0n && (o.status === 'CANCELLED' || o.status === 'EXPIRED' || (o.status === 'TRIGGERED' && !windowOpen))
+    isOwner && reads.data !== undefined && refundAmount > 0n && (o.status === 'CANCELLED' || o.status === 'EXPIRED' || o.status === 'EXECUTED' || o.status === 'TRIGGERED')
 
   return (
     <CardBody className="space-y-4 text-[13px]">
@@ -261,6 +312,7 @@ function Linked({ c, a }: { c: CommitmentDetail; a: OnchainActivity }) {
           a={a}
           canDeposit={canDeposit}
           canRefund={canRefund}
+          refundAmount={refundAmount}
           reads={reads.data}
           remaining={remaining}
           onDone={() => void reads.refetch()}
@@ -276,6 +328,7 @@ function OwnerActions({
   a,
   canDeposit,
   canRefund,
+  refundAmount,
   reads,
   remaining,
   onDone,
@@ -284,6 +337,7 @@ function OwnerActions({
   a: OnchainActivity
   canDeposit: boolean
   canRefund: boolean
+  refundAmount: bigint
   reads: { held: bigint; decimals: number; symbol: string; allowance: bigint; balance: bigint } | undefined
   remaining: bigint | null
   onDone: () => void
@@ -306,7 +360,7 @@ function OwnerActions({
   const validate = () => {
     if (!reads || remaining === null) return null
     if (units === null || units <= 0n) return setAmountError(`Enter a positive amount with at most ${reads.decimals} decimals.`), null
-    if (units > remaining) return setAmountError(`At most ${formatUnits(remaining, reads.decimals)} ${reads.symbol} is still open.`), null
+    if (units > remaining) return setAmountError(`At most ${formatUnits(remaining, reads.decimals)} ${reads.symbol} is still needed by unsettled milestones.`), null
     if (units > reads.balance) return setAmountError(`Your wallet holds ${formatUnits(reads.balance, reads.decimals)} ${reads.symbol}.`), null
     setAmountError(null)
     return units
@@ -340,7 +394,7 @@ function OwnerActions({
         ) : null}
         {canRefund ? (
           <Button size="sm" variant="secondary" loading={refund.active} onClick={() => void refund.send({ address: escrow, abi: EscrowManagerAbi, fn: 'refund', args: [id] })}>
-            Refund {reads ? `${formatUnits(reads.held, reads.decimals)} ${reads.symbol}` : ''}
+            Refund {reads ? `${formatUnits(refundAmount, reads.decimals)} ${reads.symbol}` : ''}
           </Button>
         ) : null}
       </div>

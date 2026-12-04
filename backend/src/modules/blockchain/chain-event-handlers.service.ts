@@ -14,7 +14,12 @@ import { ExecutionsService } from '../executions/executions.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { ProjectAccessService } from '../projects/project-access.service.js';
 import { ChainClientService } from './chain-client.service.js';
-import { bytes32ToUuid, fromBaseUnits, lower } from './chain-ids.js';
+import {
+  bytes32ToUuid,
+  fromBaseUnits,
+  lower,
+  toBaseUnits,
+} from './chain-ids.js';
 import { RegistrationVerifierService } from './registration-verifier.service.js';
 
 export interface LogContext {
@@ -79,16 +84,20 @@ export class ChainEventHandlersService {
         return this.fundsReleased(ctx);
       case 'FundsRefunded':
         return this.fundsRefunded(ctx);
+      case 'MilestoneReleased':
+        return this.milestoneReleased(ctx);
+      case 'MilestoneExpired':
+        return this.milestoneExpired(ctx);
+      case 'MilestoneRefunded':
+        return this.milestoneRefunded(ctx);
+      case 'CommitmentExecuted':
+        return this.executed(ctx);
       case 'CommitmentProjectsLinked':
       case 'CommitmentApprovalRulesSet':
+      case 'CommitmentMilestonesSet':
         return {
           outcome: 'IGNORED',
           detail: 'Checked as part of the CommitmentRegistered verification',
-        };
-      case 'CommitmentExecuted':
-        return {
-          outcome: 'IGNORED',
-          detail: 'Handled with FundsReleased (same transaction)',
         };
       case 'Paused':
       case 'Unpaused':
@@ -148,6 +157,8 @@ export class ChainEventHandlersService {
           onchainAmount: registration.amount.toString(),
           onchainParentId:
             registration.parentId === 0n ? null : registration.parentId,
+          onchainParentMilestone:
+            registration.parentId === 0n ? null : registration.parentMilestone,
           onchainRegisteredTxHash: ctx.txHash,
           onchainLinkedAt: new Date(),
         },
@@ -171,6 +182,8 @@ export class ChainEventHandlersService {
           txHash: ctx.txHash,
           approvers: registration.approvers,
           parentId: registration.parentId.toString(),
+          parentMilestone: registration.parentMilestone,
+          milestones: registration.milestones.length,
         },
       });
       return {
@@ -219,6 +232,14 @@ export class ChainEventHandlersService {
       expiresAt.getTime() - commitment.deadlineDays * DAY_MS,
     );
     const triggerRef = String(ctx.event.args.triggerRef);
+    // Each milestone's own deadline, as the registry set it at trigger time.
+    const onchainMilestones = (await this.chain.withTimeout(
+      this.chain
+        .registry()
+        .getFunction('milestonesOf')(BigInt(ctx.event.args.commitmentId), {
+          blockTag: ctx.blockNumber,
+        }),
+    )) as { expiresAt: bigint }[];
 
     return this.prisma.client.$transaction(async (tx) => {
       await this.setOnchainStatus(
@@ -233,6 +254,12 @@ export class ChainEventHandlersService {
       const details = [
         `On-chain TRIGGERED by ${source}; window ends ${expiresAt.toISOString()}`,
       ];
+      const opened = await this.alignMilestones(
+        tx,
+        commitment.id,
+        onchainMilestones,
+      );
+      if (opened > 0) details.push(`${opened} milestone(s) opened`);
       if (commitment.status === 'ACTIVE') {
         // Reconcile: the sponsor (Owner) or the chain reaction triggered it on-chain.
         const eventId =
@@ -468,6 +495,7 @@ export class ChainEventHandlersService {
     const commitment = await this.linked(ctx);
     if (!commitment) return this.notLinked(ctx);
     const { migrationRef, recipient, token, amount } = ctx.event.args;
+    const milestoneIndex = Number(ctx.event.args.milestoneIndex);
     const problems = this.checkTokenAndParty(
       commitment,
       lower(token),
@@ -480,21 +508,40 @@ export class ChainEventHandlersService {
         detail: problems,
         commitmentId: commitment.id,
       };
-    if (commitment.onchainAmount !== BigInt(amount).toString()) {
+    const milestone = await this.prisma.client.milestone.findUnique({
+      where: {
+        commitmentId_index: { commitmentId: commitment.id, index: milestoneIndex },
+      },
+    });
+    if (!milestone)
       return {
         outcome: 'REJECTED',
-        detail: `Released amount ${BigInt(amount).toString()} differs from the registered ${commitment.onchainAmount}`,
+        detail: `The commitment has no milestone ${milestoneIndex}`,
+        commitmentId: commitment.id,
+      };
+    const decimals = await this.chain.tokenDecimals(lower(token));
+    const expected = toBaseUnits(milestone.amount.toFixed(), decimals);
+    if (expected !== BigInt(amount)) {
+      return {
+        outcome: 'REJECTED',
+        detail: `Released amount ${BigInt(amount).toString()} differs from milestone ${milestoneIndex}'s ${expected.toString()}`,
         commitmentId: commitment.id,
       };
     }
-    const decimals = await this.chain.tokenDecimals(lower(token));
     const human = fromBaseUnits(BigInt(amount), decimals);
     const migrationPrId = bytes32ToUuid(String(migrationRef));
     const details: string[] = [];
 
-    // 1. The money moved: record it and the on-chain status first.
+    // 1. The money moved: record it and the milestone first.
     await this.prisma.client.$transaction(async (tx) => {
-      await this.setOnchainStatus(tx, commitment.id, ['TRIGGERED'], 'EXECUTED');
+      await tx.milestone.updateMany({
+        where: { id: milestone.id, status: { in: ['PENDING', 'OPEN'] } },
+        data: {
+          status: 'RELEASED',
+          releasedAt: new Date(),
+          executionRef: String(migrationRef),
+        },
+      });
       const { created } = await this.escrow.createConfirmedFromChain(tx, {
         commitmentId: commitment.id,
         type: 'RELEASE',
@@ -506,10 +553,11 @@ export class ChainEventHandlersService {
         txHash: ctx.txHash,
         logIndex: ctx.logIndex,
         blockNumber: BigInt(ctx.blockNumber),
+        milestoneIndex,
       });
       details.push(
         created
-          ? `Recorded release of ${human} ${commitment.tokenSymbol}`
+          ? `Recorded release of ${human} ${commitment.tokenSymbol} for milestone ${milestoneIndex}`
           : 'Release already recorded',
       );
     });
@@ -520,6 +568,7 @@ export class ChainEventHandlersService {
           where: {
             commitmentId: commitment.id,
             migrationPrId,
+            milestoneIndex,
             status: { not: 'FAILED' },
           },
           orderBy: { createdAt: 'desc' },
@@ -534,7 +583,11 @@ export class ChainEventHandlersService {
         action: 'commitment.release_unmatched',
         entityType: 'Commitment',
         entityId: commitment.id,
-        metadata: { txHash: ctx.txHash, migrationRef: String(migrationRef) },
+        metadata: {
+          txHash: ctx.txHash,
+          migrationRef: String(migrationRef),
+          milestoneIndex,
+        },
       });
       return {
         outcome: 'APPLIED',
@@ -562,6 +615,151 @@ export class ChainEventHandlersService {
     };
   }
 
+  /**
+   * The registry's record of a milestone release. The payment itself is
+   * recorded from FundsReleased in the same receipt; this marks the
+   * milestone, so a later read never sees it open.
+   */
+  private async milestoneReleased(ctx: LogContext): Promise<HandlerResult> {
+    const commitment = await this.linked(ctx);
+    if (!commitment) return this.notLinked(ctx);
+    const index = Number(ctx.event.args.milestoneIndex);
+    const ref = String(ctx.event.args.executionRef);
+    const hasPayment = ctx.receipt.logs.some((log) => {
+      if (lower(log.address) !== this.chain.escrowAddress) return false;
+      const parsed = ctx.parse(log);
+      return (
+        parsed?.name === 'FundsReleased' &&
+        BigInt(parsed.args.commitmentId) === commitment.onchainId &&
+        Number(parsed.args.milestoneIndex) === index
+      );
+    });
+    if (!hasPayment)
+      return {
+        outcome: 'REJECTED',
+        detail: `MilestoneReleased for milestone ${index} without a FundsReleased in the same transaction`,
+        commitmentId: commitment.id,
+      };
+    const updated = await this.prisma.client.milestone.updateMany({
+      where: {
+        commitmentId: commitment.id,
+        index,
+        status: { in: ['PENDING', 'OPEN'] },
+      },
+      data: { status: 'RELEASED', releasedAt: new Date(), executionRef: ref },
+    });
+    return {
+      outcome: 'APPLIED',
+      detail:
+        updated.count === 1
+          ? `Milestone ${index} RELEASED (ref ${ref})`
+          : `Milestone ${index} already settled`,
+      commitmentId: commitment.id,
+    };
+  }
+
+  private async milestoneExpired(ctx: LogContext): Promise<HandlerResult> {
+    const commitment = await this.linked(ctx);
+    if (!commitment) return this.notLinked(ctx);
+    const index = Number(ctx.event.args.milestoneIndex);
+    const details = [`Milestone ${index} EXPIRED on-chain`];
+    // A release of this milestone can no longer happen.
+    const open = await this.prisma.client.execution.findMany({
+      where: {
+        commitmentId: commitment.id,
+        milestoneIndex: index,
+        status: { in: ['PENDING', 'SUBMITTED'] },
+      },
+    });
+    for (const execution of open) {
+      await this.executions.markFailed(
+        execution.id,
+        `Milestone ${index} expired on-chain (tx ${ctx.txHash})`,
+      );
+      details.push(`execution ${execution.id} FAILED`);
+    }
+    const settled = await this.prisma.client.$transaction(async (tx) => {
+      const outcome = await this.commitments.expireMilestone(
+        tx,
+        commitment.id,
+        index,
+        { actorId: null, txHash: ctx.txHash },
+      );
+      await this.escrow.recomputeFunding(tx, commitment.id);
+      return outcome;
+    });
+    if (settled) details.push(`off-chain commitment → ${settled}`);
+    return {
+      outcome: 'APPLIED',
+      detail: details.join('; '),
+      commitmentId: commitment.id,
+    };
+  }
+
+  /** One milestone's share of a refund: the confirmed REFUND record. */
+  private async milestoneRefunded(ctx: LogContext): Promise<HandlerResult> {
+    const commitment = await this.linked(ctx);
+    if (!commitment) return this.notLinked(ctx);
+    const index = Number(ctx.event.args.milestoneIndex);
+    const refund = this.refundLog(ctx, commitment);
+    if (!refund || !commitment.tokenAddress || !commitment.onchainOwner)
+      return {
+        outcome: 'REJECTED',
+        detail: 'MilestoneRefunded without a FundsRefunded in the same transaction',
+        commitmentId: commitment.id,
+      };
+    const problems = this.checkTokenAndParty(
+      commitment,
+      lower(refund.args.token),
+      lower(refund.args.owner),
+      'refund recipient',
+    );
+    if (problems)
+      return { outcome: 'REJECTED', detail: problems, commitmentId: commitment.id };
+    const decimals = await this.chain.tokenDecimals(commitment.tokenAddress);
+    const human = fromBaseUnits(BigInt(ctx.event.args.amount), decimals);
+    const { created } = await this.prisma.client.$transaction((tx) =>
+      this.escrow.createConfirmedFromChain(tx, {
+        commitmentId: commitment.id,
+        type: 'REFUND',
+        amount: human,
+        tokenAddress: commitment.tokenAddress!,
+        fromAddress: this.chain.escrowAddress,
+        toAddress: commitment.onchainOwner!,
+        chainId: this.chain.chainId,
+        txHash: ctx.txHash,
+        logIndex: ctx.logIndex,
+        blockNumber: BigInt(ctx.blockNumber),
+        milestoneIndex: index,
+      }),
+    );
+    return {
+      outcome: 'APPLIED',
+      detail: created
+        ? `Recorded refund of ${human} ${commitment.tokenSymbol} for milestone ${index}`
+        : 'Refund already recorded',
+      commitmentId: commitment.id,
+    };
+  }
+
+  /**
+   * CommitmentExecuted: every milestone is settled and at least one was
+   * released. Emitted by the last release, or by the expiry of the last open
+   * milestone after an earlier release.
+   */
+  private async executed(ctx: LogContext): Promise<HandlerResult> {
+    const commitment = await this.linked(ctx);
+    if (!commitment) return this.notLinked(ctx);
+    await this.prisma.client.$transaction((tx) =>
+      this.setOnchainStatus(tx, commitment.id, ['TRIGGERED'], 'EXECUTED'),
+    );
+    return {
+      outcome: 'APPLIED',
+      detail: 'On-chain status EXECUTED',
+      commitmentId: commitment.id,
+    };
+  }
+
   private async fundsRefunded(ctx: LogContext): Promise<HandlerResult> {
     const commitment = await this.linked(ctx);
     if (!commitment) return this.notLinked(ctx);
@@ -581,6 +779,27 @@ export class ChainEventHandlersService {
     const decimals = await this.chain.tokenDecimals(lower(token));
     const human = fromBaseUnits(BigInt(amount), decimals);
     const to = Number(reason) === 0 ? 'CANCELLED' : 'EXPIRED';
+    // An expiry refund is attributed per milestone by MilestoneRefunded logs
+    // in the same receipt; those are the records. Check they add up.
+    const parts = ctx.receipt.logs
+      .filter((log) => lower(log.address) === this.chain.escrowAddress)
+      .map((log) => ctx.parse(log))
+      .filter(
+        (p) =>
+          p?.name === 'MilestoneRefunded' &&
+          BigInt(p.args.commitmentId) === commitment.onchainId,
+      );
+    if (parts.length > 0) {
+      const sum = parts.reduce((acc, p) => acc + BigInt(p!.args.amount), 0n);
+      return {
+        outcome: sum === BigInt(amount) ? 'IGNORED' : 'REJECTED',
+        detail:
+          sum === BigInt(amount)
+            ? `Refund of ${human} ${commitment.tokenSymbol} (${to}) recorded per milestone`
+            : `Milestone refunds add up to ${sum.toString()}, not ${BigInt(amount).toString()}`,
+        commitmentId: commitment.id,
+      };
+    }
     await this.prisma.client.$transaction(async (tx) => {
       await this.escrow.createConfirmedFromChain(tx, {
         commitmentId: commitment.id,
@@ -605,6 +824,45 @@ export class ChainEventHandlersService {
   }
 
   // ─── helpers ────────────────────────────────────────────────────────────
+
+  /** The FundsRefunded log of this commitment in the same receipt. */
+  private refundLog(ctx: LogContext, commitment: Commitment) {
+    for (const log of ctx.receipt.logs) {
+      if (lower(log.address) !== this.chain.escrowAddress) continue;
+      const parsed = ctx.parse(log);
+      if (
+        parsed?.name === 'FundsRefunded' &&
+        BigInt(parsed.args.commitmentId) === commitment.onchainId
+      )
+        return parsed;
+    }
+    return null;
+  }
+
+  /**
+   * Opens pending milestones and sets every open milestone's deadline to the
+   * registry's. Returns how many milestones were opened.
+   */
+  private async alignMilestones(
+    tx: Db,
+    commitmentId: string,
+    onchain: { expiresAt: bigint }[],
+  ): Promise<number> {
+    let opened = 0;
+    for (const [index, m] of onchain.entries()) {
+      const deadlineAt = new Date(Number(m.expiresAt) * 1000);
+      const open = await tx.milestone.updateMany({
+        where: { commitmentId, index, status: 'PENDING' },
+        data: { status: 'OPEN', deadlineAt },
+      });
+      opened += open.count;
+      await tx.milestone.updateMany({
+        where: { commitmentId, index, status: 'OPEN' },
+        data: { deadlineAt },
+      });
+    }
+    return opened;
+  }
 
   private async linked(ctx: LogContext): Promise<Commitment | null> {
     return this.prisma.client.commitment.findUnique({

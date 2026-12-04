@@ -24,10 +24,11 @@ import {
 import { commitmentsApi, type CommitmentBody } from '../../lib/api/commitments'
 import { dependenciesApi } from '../../lib/api/dependencies'
 import { queryKeys } from '../../lib/api/queryKeys'
-import type { Commitment, Severity } from '../../lib/api/types'
+import type { CommitmentDetail, Severity } from '../../lib/api/types'
 import { useAuth } from '../../lib/auth/context'
 import { cn } from '../../lib/cn'
 import { useDebounced, useDocumentTitle, useProjectOptions } from '../../lib/hooks'
+import { derivedTerms, MAX_MILESTONES, milestoneRowErrors, toMilestoneInputs, type MilestoneRow } from './milestonePlan'
 import { PRIMARY_PRESET_IDS, presetFor, SEVERITIES, TRIGGER_PRESETS } from './triggers'
 
 interface FormState {
@@ -46,6 +47,9 @@ interface FormState {
   tokenSymbol: string
   tokenAddress: string
   recipientAddress: string
+  /** Split the reward into independently paid milestones. */
+  useMilestones: boolean
+  milestones: MilestoneRow[]
 }
 
 const EMPTY: FormState = {
@@ -64,9 +68,13 @@ const EMPTY: FormState = {
   tokenSymbol: 'USDC',
   tokenAddress: '',
   recipientAddress: '',
+  useMilestones: false,
+  milestones: [],
 }
 
-function fromCommitment(c: Commitment): FormState {
+const NEW_MILESTONE: MilestoneRow = { title: '', amount: '', deadlineDays: '30', requiredApprovals: '1' }
+
+function fromCommitment(c: CommitmentDetail): FormState {
   const preset = presetFor(c.triggerEventType, c.minSeverity)
   return {
     title: c.title,
@@ -84,14 +92,26 @@ function fromCommitment(c: Commitment): FormState {
     tokenSymbol: c.tokenSymbol,
     tokenAddress: c.tokenAddress ?? '',
     recipientAddress: c.recipientAddress ?? '',
+    useMilestones: c.milestones.length > 1,
+    milestones:
+      c.milestones.length > 1
+        ? c.milestones.map((m) => ({
+            title: m.title,
+            amount: m.amount.replace(/\.?0+$/, ''),
+            deadlineDays: String(m.deadlineDays),
+            requiredApprovals: String(m.requiredApprovals),
+          }))
+        : [],
   }
 }
+
+type FormErrors = Partial<Record<keyof FormState, string>> & { milestoneRows?: Partial<Record<keyof MilestoneRow, string>>[] }
 
 const AMOUNT = /^\d{1,20}(\.\d{1,18})?$/
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 
-function localErrors(f: FormState): Partial<Record<keyof FormState, string>> {
-  const e: Partial<Record<keyof FormState, string>> = {}
+function localErrors(f: FormState): FormErrors {
+  const e: FormErrors = {}
   if (f.title.trim().length < 3) e.title = 'At least 3 characters'
   if (!f.sponsorProjectId) e.sponsorProjectId = 'Choose the sponsoring project'
   if (!f.upstreamProjectId) e.upstreamProjectId = 'Choose the upstream project'
@@ -104,7 +124,24 @@ function localErrors(f: FormState): Partial<Record<keyof FormState, string>> {
   if (!/^[A-Za-z0-9]{1,16}$/.test(f.tokenSymbol.trim())) e.tokenSymbol = '1–16 letters or digits'
   if (f.tokenAddress.trim() && !ADDRESS.test(f.tokenAddress.trim())) e.tokenAddress = '0x-prefixed 40-character address'
   if (f.recipientAddress.trim() && !ADDRESS.test(f.recipientAddress.trim())) e.recipientAddress = '0x-prefixed 40-character address'
+  if (f.useMilestones) {
+    if (f.milestones.length < 2) e.milestones = 'Add at least two milestones, or turn milestones off'
+    const rows = f.milestones.map(milestoneRowErrors)
+    if (rows.some((r) => Object.keys(r).length > 0)) e.milestoneRows = rows
+  }
   return e
+}
+
+/** The form with the plan's derived total, deadline and threshold applied. */
+function withPlan(f: FormState): FormState {
+  if (!f.useMilestones || f.milestones.length === 0) return f
+  const d = derivedTerms(f.milestones)
+  return {
+    ...f,
+    amount: d.amount ?? f.amount,
+    deadlineDays: String(d.deadlineDays),
+    requiredApprovals: String(d.requiredApprovals),
+  }
 }
 
 function toBody(f: FormState): CommitmentBody {
@@ -130,6 +167,7 @@ function toBody(f: FormState): CommitmentBody {
       tokenAddress: f.tokenAddress.trim().toLowerCase() || undefined,
       recipientAddress: f.recipientAddress.trim().toLowerCase() || undefined,
     },
+    milestones: f.useMilestones ? toMilestoneInputs(f.milestones) : undefined,
   }
 }
 
@@ -156,12 +194,13 @@ export function CommitmentEditorPage() {
   )
 }
 
-function Editor({ existing }: { existing?: Commitment }) {
+function Editor({ existing }: { existing?: CommitmentDetail }) {
   const navigate = useNavigate()
   const qc = useQueryClient()
   const { user } = useAuth()
   const projects = useProjectOptions()
-  const [form, setForm] = useState<FormState>(() => (existing ? fromCommitment(existing) : EMPTY))
+  const [raw, setForm] = useState<FormState>(() => (existing ? fromCommitment(existing) : EMPTY))
+  const form = useMemo(() => withPlan(raw), [raw])
   const { chain } = useWallet()
   const testToken = chain?.enabled ? chain.testToken?.address : undefined
   const [submitted, setSubmitted] = useState(false)
@@ -192,7 +231,19 @@ function Editor({ existing }: { existing?: Commitment }) {
   const save = useMutation({
     mutationFn: async (b: CommitmentBody) => {
       if (!existing) return commitmentsApi.create(b)
-      return commitmentsApi.update(existing.id, { title: b.title, description: b.description ?? null, trigger: b.trigger, conditions: b.conditions, action: b.action })
+      return commitmentsApi.update(existing.id, {
+        title: b.title,
+        description: b.description ?? null,
+        trigger: b.trigger,
+        conditions: b.conditions,
+        action: b.action,
+        // Turning milestones off collapses the plan back to one milestone.
+        milestones:
+          b.milestones ??
+          (existing.milestones.length > 1
+            ? [{ title: 'Full migration', amount: b.action.amount, deadlineDays: b.conditions.deadlineDays, requiredApprovals: b.conditions.requiredApprovals }]
+            : undefined),
+      })
     },
     onSuccess: async (c) => {
       await Promise.all([qc.invalidateQueries({ queryKey: queryKeys.commitments.all }), qc.invalidateQueries({ queryKey: queryKeys.overview })])
@@ -210,7 +261,10 @@ function Editor({ existing }: { existing?: Commitment }) {
   const all = projects.data?.items ?? []
   const mine = new Set(user?.maintainerships.map((m) => m.project.id))
   const sponsorOptions = user?.role === 'ADMIN' ? all : all.filter((p) => mine.has(p.id))
-  const show = (k: keyof FormState) => (submitted ? errors[k] : undefined)
+  const show = (k: keyof FormState) => (submitted ? (errors[k] as string | undefined) : undefined)
+  const setRow = (i: number, k: keyof MilestoneRow, value: string) =>
+    setForm((f) => ({ ...f, milestones: f.milestones.map((m, j) => (j === i ? { ...m, [k]: value } : m)) }))
+  const planned = form.useMilestones
   const v = validation.data
   const fresh = Boolean(debouncedBody) && debouncedBody === body
   const locked = Boolean(existing)
@@ -356,11 +410,16 @@ function Editor({ existing }: { existing?: Commitment }) {
                   </Select>
                 )}
               </Field>
-              <Field label="Required approvals" required error={show('requiredApprovals')} hint="Upstream or sponsor maintainers, excluding downstream maintainers.">
-                {(p) => <Input {...p} type="number" min={1} max={10} value={form.requiredApprovals} onChange={(e) => set('requiredApprovals', e.target.value)} />}
+              <Field
+                label="Required approvals"
+                required
+                error={show('requiredApprovals')}
+                hint={planned ? 'Set per milestone below; this is the highest.' : 'Upstream or sponsor maintainers, excluding downstream maintainers.'}
+              >
+                {(p) => <Input {...p} type="number" min={1} max={10} disabled={planned} value={form.requiredApprovals} onChange={(e) => set('requiredApprovals', e.target.value)} />}
               </Field>
-              <Field label="Deadline (days after trigger)" required error={show('deadlineDays')}>
-                {(p) => <Input {...p} type="number" min={1} max={365} value={form.deadlineDays} onChange={(e) => set('deadlineDays', e.target.value)} />}
+              <Field label="Deadline (days after trigger)" required error={show('deadlineDays')} hint={planned ? 'Set per milestone below; this is the longest.' : undefined}>
+                {(p) => <Input {...p} type="number" min={1} max={365} disabled={planned} value={form.deadlineDays} onChange={(e) => set('deadlineDays', e.target.value)} />}
               </Field>
             </div>
             <div className="mt-4 space-y-3">
@@ -398,8 +457,8 @@ function Editor({ existing }: { existing?: Commitment }) {
               ))}
             </ol>
             <div className="grid gap-4 md:grid-cols-3">
-              <Field label="Reward amount" required error={show('amount')}>
-                {(p) => <Input {...p} inputMode="decimal" value={form.amount} onChange={(e) => set('amount', e.target.value)} placeholder="1000" />}
+              <Field label="Reward amount" required error={show('amount')} hint={planned ? 'Sum of the milestone allocations.' : undefined}>
+                {(p) => <Input {...p} inputMode="decimal" disabled={planned} value={form.amount} onChange={(e) => set('amount', e.target.value)} placeholder="1000" />}
               </Field>
               <Field label="Token" required error={show('tokenSymbol')}>
                 {(p) => <Input {...p} value={form.tokenSymbol} onChange={(e) => set('tokenSymbol', e.target.value.toUpperCase())} maxLength={16} />}
@@ -426,6 +485,76 @@ function Editor({ existing }: { existing?: Commitment }) {
             >
               {(p) => <Input {...p} className="font-mono" value={form.tokenAddress} onChange={(e) => set('tokenAddress', e.target.value)} placeholder="0x…" />}
             </Field>
+            <div className="mt-5 space-y-3 border-t border-line pt-4" data-testid="milestone-plan">
+              <Checkbox
+                label="Pay in milestones"
+                description="Each milestone has its own allocation, deadline and approval threshold, is approved and paid on its own, and its unearned allocation is refundable once it expires."
+                checked={form.useMilestones}
+                onChange={(on) =>
+                  setForm((f) => ({
+                    ...f,
+                    useMilestones: on,
+                    milestones:
+                      on && f.milestones.length === 0
+                        ? [
+                            { title: 'Milestone 1', amount: f.amount, deadlineDays: f.deadlineDays, requiredApprovals: f.requiredApprovals },
+                            { ...NEW_MILESTONE, title: 'Milestone 2' },
+                          ]
+                        : f.milestones,
+                  }))
+                }
+              />
+              {planned ? (
+                <>
+                  <ol className="space-y-2">
+                    {form.milestones.map((m, i) => {
+                      const rowErrors = submitted ? errors.milestoneRows?.[i] : undefined
+                      return (
+                        <li key={i} className="grid items-start gap-2 rounded-lg border border-line p-3 md:grid-cols-[1.6fr_1fr_0.8fr_0.8fr_auto]">
+                          <Field label={`Milestone ${i + 1}`} error={rowErrors?.title}>
+                            {(p) => <Input {...p} value={m.title} maxLength={140} onChange={(e) => setRow(i, 'title', e.target.value)} placeholder="Port the API" />}
+                          </Field>
+                          <Field label="Allocation" error={rowErrors?.amount}>
+                            {(p) => <Input {...p} inputMode="decimal" value={m.amount} onChange={(e) => setRow(i, 'amount', e.target.value)} placeholder="500" />}
+                          </Field>
+                          <Field label="Days" error={rowErrors?.deadlineDays}>
+                            {(p) => <Input {...p} type="number" min={1} max={365} value={m.deadlineDays} onChange={(e) => setRow(i, 'deadlineDays', e.target.value)} />}
+                          </Field>
+                          <Field label="Approvals" error={rowErrors?.requiredApprovals}>
+                            {(p) => <Input {...p} type="number" min={1} max={10} value={m.requiredApprovals} onChange={(e) => setRow(i, 'requiredApprovals', e.target.value)} />}
+                          </Field>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="mt-6"
+                            aria-label={`Remove milestone ${i + 1}`}
+                            disabled={form.milestones.length <= 2}
+                            onClick={() => setForm((f) => ({ ...f, milestones: f.milestones.filter((_, j) => j !== i) }))}
+                          >
+                            Remove
+                          </Button>
+                        </li>
+                      )
+                    })}
+                  </ol>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      icon="plus"
+                      disabled={form.milestones.length >= MAX_MILESTONES}
+                      onClick={() => setForm((f) => ({ ...f, milestones: [...f.milestones, { ...NEW_MILESTONE, title: `Milestone ${f.milestones.length + 1}` }] }))}
+                    >
+                      Add milestone
+                    </Button>
+                    <span className="text-ink-muted">
+                      Total {form.amount || '—'} {form.tokenSymbol} · longest deadline {form.deadlineDays} day(s) · up to {form.requiredApprovals} approval(s)
+                    </span>
+                  </div>
+                  {show('milestones') ? <Alert tone="danger">{show('milestones')}</Alert> : null}
+                </>
+              ) : null}
+            </div>
           </Clause>
         </div>
 

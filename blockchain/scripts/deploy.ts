@@ -256,7 +256,7 @@ try {
         ...(tokenAddress ? { MockERC20: tokenAddress } : {}),
       },
       transactions,
-      eip712: { name: 'NEXORA Escrow', version: '1', chainId: Number(chainId), verifyingContract: escrowAddress },
+      eip712: { name: 'NEXORA Escrow', version: '2', chainId: Number(chainId), verifyingContract: escrowAddress },
     };
     console.log(JSON.stringify(record, null, 2));
     if (target.writeRecord) {

@@ -18,6 +18,12 @@ export interface OnchainRegistration {
   settlementWindow: bigint;
   requiredApprovals: number;
   parentId: bigint;
+  parentMilestone: number;
+  milestones: {
+    amount: bigint;
+    settlementWindow: bigint;
+    requiredApprovals: number;
+  }[];
   offchainId: string;
   sponsorProjectId: string;
   upstreamProjectId: string;
@@ -50,9 +56,10 @@ export class RegistrationVerifierService {
   async read(id: bigint, blockNumber: number): Promise<OnchainRegistration> {
     const registry = this.chain.registry();
     const at = { blockTag: blockNumber };
-    const [c, approvers] = await Promise.all([
+    const [c, approvers, milestones] = await Promise.all([
       this.chain.withTimeout(registry.getFunction('getCommitment')(id, at)),
       this.chain.withTimeout(registry.getFunction('approversOf')(id, at)),
+      this.chain.withTimeout(registry.getFunction('milestonesOf')(id, at)),
     ]);
     return {
       id,
@@ -64,6 +71,18 @@ export class RegistrationVerifierService {
       settlementWindow: BigInt(c.settlementWindow),
       requiredApprovals: Number(c.requiredApprovals),
       parentId: BigInt(c.parentId),
+      parentMilestone: Number(c.parentMilestone),
+      milestones: (
+        milestones as {
+          amount: bigint;
+          settlementWindow: bigint;
+          requiredApprovals: bigint;
+        }[]
+      ).map((m) => ({
+        amount: BigInt(m.amount),
+        settlementWindow: BigInt(m.settlementWindow),
+        requiredApprovals: Number(m.requiredApprovals),
+      })),
       offchainId: String(c.offchainId),
       sponsorProjectId: String(c.sponsorProjectId),
       upstreamProjectId: String(c.upstreamProjectId),
@@ -188,6 +207,7 @@ export class RegistrationVerifierService {
     reasons.push(
       ...(await this.checkApprovers(commitment, registration.approvers)),
     );
+    reasons.push(...(await this.checkMilestones(commitment, registration)));
 
     // Parent linkage (on-chain chain reaction).
     if (registration.parentId !== 0n) {
@@ -208,6 +228,13 @@ export class RegistrationVerifierService {
           "The parent's downstream project is not this commitment's upstream project",
         );
       }
+      else if (registration.parentMilestone > 0) {
+        const count = await db.milestone.count({ where: { commitmentId: parent.id } });
+        if (registration.parentMilestone > count)
+          reasons.push(
+            `parentMilestone ${registration.parentMilestone} exceeds the parent's ${count} milestone(s)`,
+          );
+      }
       if (commitment.triggerEventType !== 'MIGRATION_COMPLETED')
         reasons.push(
           'Only MIGRATION_COMPLETED commitments may have an on-chain parent',
@@ -217,6 +244,54 @@ export class RegistrationVerifierService {
     return reasons.length === 0
       ? { ok: true, commitment, registration }
       : fail(commitment);
+  }
+
+  /**
+   * The registered milestone plan must equal the off-chain one: same count,
+   * and per milestone the same amount (in token base units), settlement
+   * window and approval threshold.
+   */
+  async checkMilestones(
+    commitment: Commitment,
+    registration: OnchainRegistration,
+  ): Promise<string[]> {
+    const milestones = await this.prisma.client.milestone.findMany({
+      where: { commitmentId: commitment.id },
+      orderBy: { index: 'asc' },
+    });
+    if (milestones.length !== registration.milestones.length)
+      return [
+        `${registration.milestones.length} milestone(s) registered, ${milestones.length} expected`,
+      ];
+    const reasons: string[] = [];
+    let decimals: number | null = null;
+    if (commitment.tokenAddress === registration.token) {
+      try {
+        decimals = await this.chain.tokenDecimals(registration.token);
+      } catch {
+        decimals = null; // reported by the amount check
+      }
+    }
+    milestones.forEach((m, i) => {
+      const onchain = registration.milestones[i];
+      if (decimals !== null) {
+        const expected = toBaseUnits(m.amount.toFixed(), decimals);
+        if (expected !== onchain.amount)
+          reasons.push(
+            `milestone ${i + 1} amount ${onchain.amount.toString()} does not match ${expected.toString()} base units`,
+          );
+      }
+      const window = BigInt(m.deadlineDays) * DAY_SECONDS;
+      if (onchain.settlementWindow !== window)
+        reasons.push(
+          `milestone ${i + 1} settlementWindow ${onchain.settlementWindow.toString()}s does not match ${window.toString()}s`,
+        );
+      if (onchain.requiredApprovals !== m.requiredApprovals)
+        reasons.push(
+          `milestone ${i + 1} requiredApprovals ${onchain.requiredApprovals} does not match ${m.requiredApprovals}`,
+        );
+    });
+    return reasons;
   }
 
   /**

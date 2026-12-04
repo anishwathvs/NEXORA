@@ -180,6 +180,15 @@ describe.skipIf(!hasTestDatabase)(
           chainId: 31337,
           faucet: { available: true },
         });
+        // The advertised signing domain is the contract's own (v2).
+        const domain = await d.escrow.getFunction('eip712Domain')();
+        expect(config.body.eip712).toEqual({
+          name: domain.name,
+          version: domain.version,
+          chainId: Number(domain.chainId),
+          verifyingContract: domain.verifyingContract.toLowerCase(),
+        });
+        expect(config.body.eip712.version).toBe('2');
         expect(JSON.stringify(config.body)).not.toContain(
           wallets.relayer.privateKey.slice(2),
         );
@@ -770,8 +779,10 @@ describe.skipIf(!hasTestDatabase)(
             .expect(200)
         ).body;
         expect(typed.isRegisteredApprover).toBe(true);
+        expect(typed.typedData.domain.version).toBe('2');
         expect(typed.typedData.message).toMatchObject({
           commitmentId: onchain.c1.toString(),
+          milestoneIndex: '0',
           recipient: bob.address,
           amount: USDC(1500).toString(),
         });
@@ -786,6 +797,7 @@ describe.skipIf(!hasTestDatabase)(
         ).toBe(
           await d.escrow.getFunction('releaseApprovalDigest')(
             m.commitmentId,
+            m.milestoneIndex,
             m.migrationRef,
             m.recipient,
             m.token,
@@ -999,6 +1011,7 @@ describe.skipIf(!hasTestDatabase)(
           as(d.escrow, wallets.carol),
           'release',
           a.commitmentId,
+          a.milestoneIndex,
           a.migrationRef,
           a.deadline,
           a.signers,

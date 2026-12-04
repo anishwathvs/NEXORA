@@ -229,8 +229,16 @@ export class EventsService {
     const evaluatedCommitments: ImpactSummary['evaluatedCommitments'] = [];
     const triggered: typeof candidates = [];
     const now = new Date();
+    const parentCheck = await this.parentMilestoneCheck(tx, event);
     for (const commitment of candidates) {
       const evaluation = evaluateCommitment(commitment, event);
+      if (commitment.onchainParentId !== null && parentCheck) {
+        // An on-chain child triggers only on its registered parent and parent
+        // milestone, the rule CommitmentRegistry.triggerByParent enforces.
+        const check = parentCheck(commitment);
+        evaluation.checks.push(check);
+        evaluation.eligible = evaluation.eligible && check.passed;
+      }
       evaluatedCommitments.push({ commitmentId: commitment.id, ...evaluation });
       if (!evaluation.eligible) continue;
       await this.commitments.transition(
@@ -251,6 +259,7 @@ export class EventsService {
           metadata: { eventId: event.id },
         },
       );
+      await this.commitments.openMilestones(tx, commitment.id, now);
       triggered.push(commitment);
     }
 
@@ -289,6 +298,67 @@ export class EventsService {
       affectedProjects,
       evaluatedCommitments,
       triggeredCommitmentIds: triggered.map((c) => c.id),
+    };
+  }
+
+  /**
+   * For a chain-reaction event: a check that a child commitment's registered
+   * on-chain parent is the commitment whose execution produced the event, and
+   * that the parent milestone it waits for (or every milestone) is released.
+   */
+  private async parentMilestoneCheck(tx: Db, event: Event) {
+    if (event.source !== 'CHAIN_REACTION' || !event.sourceExecutionId) return null;
+    const execution = await tx.execution.findUnique({
+      where: { id: event.sourceExecutionId },
+      select: {
+        milestoneIndex: true,
+        commitment: {
+          select: {
+            onchainChainId: true,
+            onchainId: true,
+            milestones: { select: { index: true, status: true } },
+          },
+        },
+      },
+    });
+    if (!execution) return null;
+    const parent = execution.commitment;
+    return (child: {
+      onchainChainId: number | null;
+      onchainParentId: bigint | null;
+      onchainParentMilestone: number | null;
+    }): ConditionCheck => {
+      if (
+        parent.onchainId === null ||
+        parent.onchainChainId !== child.onchainChainId ||
+        parent.onchainId !== child.onchainParentId
+      )
+        return {
+          condition: 'parentMilestone',
+          passed: false,
+          detail: 'The event comes from a commitment other than the registered on-chain parent',
+        };
+      const wanted = child.onchainParentMilestone ?? 0;
+      if (wanted === 0) {
+        const all = parent.milestones.every((m) => m.status === 'RELEASED');
+        return {
+          condition: 'parentMilestone',
+          passed: all,
+          detail: all
+            ? 'The parent released every milestone'
+            : 'Waits for the parent to release every milestone',
+        };
+      }
+      const released = parent.milestones.some(
+        (m) => m.index === wanted - 1 && m.status === 'RELEASED',
+      );
+      return {
+        condition: 'parentMilestone',
+        passed: released,
+        detail: released
+          ? `The parent released milestone ${wanted}`
+          : `Waits for the parent to release milestone ${wanted}`,
+      };
     };
   }
 

@@ -101,6 +101,38 @@
       ]
     },
     {
+      "name": "CommitmentMilestonesSet",
+      "signature": "CommitmentMilestonesSet(uint256,uint256[],uint64[],uint8[],uint256)",
+      "topic0": "0x6cc6f249bdb5a0af503717a1a284a8649bb0c58736a3dee3c24b5dbd686618ea",
+      "inputs": [
+        {
+          "name": "commitmentId",
+          "type": "uint256",
+          "indexed": true
+        },
+        {
+          "name": "amounts",
+          "type": "uint256[]",
+          "indexed": false
+        },
+        {
+          "name": "settlementWindows",
+          "type": "uint64[]",
+          "indexed": false
+        },
+        {
+          "name": "requiredApprovals",
+          "type": "uint8[]",
+          "indexed": false
+        },
+        {
+          "name": "parentMilestone",
+          "type": "uint256",
+          "indexed": false
+        }
+      ]
+    },
+    {
       "name": "CommitmentProjectsLinked",
       "signature": "CommitmentProjectsLinked(uint256,bytes32,bytes32,bytes32,uint256)",
       "topic0": "0x8924edaa682c4b3ea924e1eb9b19a2f811ae27667fd447e40437cdd40787034e",
@@ -209,6 +241,50 @@
         {
           "name": "escrowManager",
           "type": "address",
+          "indexed": true
+        }
+      ]
+    },
+    {
+      "name": "MilestoneExpired",
+      "signature": "MilestoneExpired(uint256,uint256,address)",
+      "topic0": "0xc227247c699baffa77fd7f852099eadabb2e7efeb2ef3e45626414514501dc18",
+      "inputs": [
+        {
+          "name": "commitmentId",
+          "type": "uint256",
+          "indexed": true
+        },
+        {
+          "name": "milestoneIndex",
+          "type": "uint256",
+          "indexed": true
+        },
+        {
+          "name": "by",
+          "type": "address",
+          "indexed": false
+        }
+      ]
+    },
+    {
+      "name": "MilestoneReleased",
+      "signature": "MilestoneReleased(uint256,uint256,bytes32)",
+      "topic0": "0xa00a76e8023efce6009f2b3bf51d9d1c83c04c3980b80174b9ad40e67cd5ab76",
+      "inputs": [
+        {
+          "name": "commitmentId",
+          "type": "uint256",
+          "indexed": true
+        },
+        {
+          "name": "milestoneIndex",
+          "type": "uint256",
+          "indexed": true
+        },
+        {
+          "name": "executionRef",
+          "type": "bytes32",
           "indexed": true
         }
       ]
@@ -404,8 +480,8 @@
     },
     {
       "name": "FundsReleased",
-      "signature": "FundsReleased(uint256,bytes32,address,address,uint256,address[])",
-      "topic0": "0x53c2f6b0d7bdf28b80a2007752b5f8d242e75e1afb8be01adfb9c224661fc10e",
+      "signature": "FundsReleased(uint256,bytes32,address,uint256,address,uint256,address[])",
+      "topic0": "0x03efa0b3d7ca777ee479fe4243d1b45a9d1ee61dd8d436a50e07921da94e5dc6",
       "inputs": [
         {
           "name": "commitmentId",
@@ -423,6 +499,11 @@
           "indexed": true
         },
         {
+          "name": "milestoneIndex",
+          "type": "uint256",
+          "indexed": false
+        },
+        {
           "name": "token",
           "type": "address",
           "indexed": false
@@ -435,6 +516,28 @@
         {
           "name": "approvers",
           "type": "address[]",
+          "indexed": false
+        }
+      ]
+    },
+    {
+      "name": "MilestoneRefunded",
+      "signature": "MilestoneRefunded(uint256,uint256,uint256)",
+      "topic0": "0x87b8295795cb1bbf640e0809d9371cca438d41ef24e04d885df2e6f49974ac10",
+      "inputs": [
+        {
+          "name": "commitmentId",
+          "type": "uint256",
+          "indexed": true
+        },
+        {
+          "name": "milestoneIndex",
+          "type": "uint256",
+          "indexed": true
+        },
+        {
+          "name": "amount",
+          "type": "uint256",
           "indexed": false
         }
       ]

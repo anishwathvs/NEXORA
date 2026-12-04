@@ -135,10 +135,21 @@ export class EscrowService {
       where: { commitmentId, type: 'DEPOSIT', status: 'PENDING_CONFIRMATION' },
       _sum: { amount: true },
     });
-    const gap = Prisma.Decimal.max(
-      commitment.amount.minus(commitment.fundedAmount),
-      0,
-    );
+    // Gap: what milestones still pending or open need beyond the held
+    // balance. Settled milestones need nothing more, so a fully settled
+    // commitment has no gap (a single open milestone: amount - held, as before).
+    const open = await this.prisma.client.milestone.aggregate({
+      where: { commitmentId, status: { in: ['PENDING', 'OPEN'] } },
+      _sum: { amount: true },
+    });
+    const anyMilestones =
+      (await this.prisma.client.milestone.count({ where: { commitmentId } })) >
+      0;
+    const required = anyMilestones
+      ? (open._sum.amount ?? new Prisma.Decimal(0))
+      : commitment.amount;
+    const gap = Prisma.Decimal.max(required.minus(commitment.fundedAmount), 0);
+    const balances = await this.balances(commitmentId);
     return {
       commitmentId,
       tokenSymbol: commitment.tokenSymbol,
@@ -147,6 +158,60 @@ export class EscrowService {
       pendingAmount: pending._sum.amount ?? new Prisma.Decimal(0),
       fundingGap: gap,
       fundingStatus: commitment.fundingStatus,
+      balances,
+    };
+  }
+
+  /**
+   * Escrow balances from confirmed records only. `locked` is the part of the
+   * held balance reserved for milestones still pending or open; `pending`
+   * are deposits recorded by the API and not yet confirmed on-chain.
+   * deposited = released + refunded + held always holds.
+   */
+  async balances(commitmentId: string, db: Db = this.prisma.client) {
+    const records = await db.escrowRecord.findMany({
+      where: { commitmentId },
+      select: { type: true, status: true, amount: true, milestoneIndex: true },
+    });
+    const milestones = await db.milestone.findMany({
+      where: { commitmentId },
+      orderBy: { index: 'asc' },
+    });
+    const sum = (type: string, status = 'CONFIRMED') =>
+      records
+        .filter((r) => r.type === type && r.status === status)
+        .reduce((acc, r) => acc.plus(r.amount), new Prisma.Decimal(0));
+    const deposited = sum('DEPOSIT');
+    const released = sum('RELEASE');
+    const refunded = sum('REFUND');
+    const held = deposited.minus(released).minus(refunded);
+    const reserved = milestones
+      .filter((m) => m.status === 'PENDING' || m.status === 'OPEN')
+      .reduce((acc, m) => acc.plus(m.amount), new Prisma.Decimal(0));
+    const locked = Prisma.Decimal.min(Prisma.Decimal.max(held, 0), reserved);
+    return {
+      deposited: deposited.toFixed(),
+      released: released.toFixed(),
+      refunded: refunded.toFixed(),
+      held: held.toFixed(),
+      locked: locked.toFixed(),
+      /** Held but no longer reserved: refundable by the sponsor. */
+      unlocked: Prisma.Decimal.max(held.minus(locked), 0).toFixed(),
+      pending: sum('DEPOSIT', 'PENDING_CONFIRMATION').toFixed(),
+      invariantHolds:
+        deposited.eq(released.plus(refunded).plus(held)) && held.gte(0),
+      milestones: this.commitments
+        .withAccounting(milestones, records)
+        .map((m) => ({
+          index: m.index,
+          title: m.title,
+          amount: m.amount.toFixed(),
+          status: m.status,
+          deadlineAt: m.deadlineAt,
+          releasedAmount: m.releasedAmount,
+          refundedAmount: m.refundedAmount,
+          remainingAmount: m.remainingAmount,
+        })),
     };
   }
 
@@ -208,10 +273,14 @@ export class EscrowService {
       txHash: string;
       logIndex: number;
       blockNumber: bigint;
+      /** Milestone a RELEASE or REFUND belongs to. */
+      milestoneIndex?: number | null;
     },
   ) {
     const existing = await db.escrowRecord.findUnique({
-      where: { txHash_logIndex: { txHash: input.txHash, logIndex: input.logIndex } },
+      where: {
+        txHash_logIndex: { txHash: input.txHash, logIndex: input.logIndex },
+      },
     });
     if (existing) return { record: existing, created: false };
     const commitment = await db.commitment.findUniqueOrThrow({
@@ -237,6 +306,7 @@ export class EscrowService {
         txHash: input.txHash,
         logIndex: input.logIndex,
         blockNumber: input.blockNumber.toString(),
+        milestoneIndex: input.milestoneIndex ?? null,
       },
     });
     await this.recomputeFunding(db, input.commitmentId);
@@ -282,10 +352,21 @@ export class EscrowService {
       0,
     );
 
+    // FUNDED: the escrow covers every milestone still pending or open (for a
+    // single milestone, the whole amount, as before). Once none is open, the
+    // whole amount is the reference again.
+    const open = await db.milestone.aggregate({
+      where: { commitmentId, status: { in: ['PENDING', 'OPEN'] } },
+      _sum: { amount: true },
+    });
+    const required = open._sum.amount?.gt(0)
+      ? open._sum.amount
+      : commitment.amount;
+
     let fundingStatus: FundingStatus;
     if (released.gt(0) && held.eq(0)) fundingStatus = 'RELEASED';
     else if (refunded.gt(0) && held.eq(0)) fundingStatus = 'REFUNDED';
-    else if (held.gte(commitment.amount)) fundingStatus = 'FUNDED';
+    else if (held.gte(required)) fundingStatus = 'FUNDED';
     else if (held.gt(0)) fundingStatus = 'PARTIALLY_FUNDED';
     else fundingStatus = 'UNFUNDED';
 

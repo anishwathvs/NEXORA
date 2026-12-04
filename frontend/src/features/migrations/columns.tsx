@@ -1,6 +1,9 @@
 import { ReviewStatusBadge, type Column } from '../../components/ui'
 import type { MigrationListItem } from '../../lib/api/types'
 import { formatDate, formatRelative } from '../../lib/format'
+import { submissionTerms } from '../commitments/milestonePlan'
+
+const terms = (m: MigrationListItem) => submissionTerms(m.commitment.milestones, m.milestoneIndex, m.commitment)
 
 export const migrationColumns: Column<MigrationListItem>[] = [
   {
@@ -16,13 +19,19 @@ export const migrationColumns: Column<MigrationListItem>[] = [
       </div>
     ),
   },
-  { key: 'commitment', header: 'Commitment', cell: (m) => <span className="text-xs">{m.commitment.title}</span> },
-  { key: 'approvals', header: 'Reviews', align: 'right', cell: (m) => `${m._count.approvals} / ${m.commitment.requiredApprovals}` },
+  { key: 'commitment', header: 'Commitment', cell: (m) => (
+      <span className="text-xs">
+        {m.commitment.title}
+        {terms(m).label ? <span className="block text-ink-muted">{terms(m).label}</span> : null}
+      </span>
+    ),
+  },
+  { key: 'approvals', header: 'Reviews', align: 'right', cell: (m) => `${m._count.approvals} / ${terms(m).requiredApprovals}` },
   { key: 'status', header: 'Review status', cell: (m) => <ReviewStatusBadge value={m.reviewStatus} /> },
   {
     key: 'deadline',
     header: 'Deadline',
-    cell: (m) => <span className="text-xs text-ink-muted">{m.commitment.deadlineAt ? formatDate(m.commitment.deadlineAt) : '—'}</span>,
+    cell: (m) => <span className="text-xs text-ink-muted">{terms(m).deadlineAt ? formatDate(terms(m).deadlineAt!) : '—'}</span>,
   },
   { key: 'submitted', header: 'Submitted', cell: (m) => <span className="text-xs text-ink-muted">{formatRelative(m.createdAt)}</span> },
 ]

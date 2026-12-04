@@ -27,6 +27,7 @@ export class OnchainCommitmentsService {
     commitmentId: string,
     user: AuthUser,
     parentCommitmentId?: string,
+    parentMilestone = 0,
   ) {
     const commitment = await this.commitments.getRaw(commitmentId);
     await this.commitments.assertSponsorAccess(commitment, user);
@@ -56,6 +57,18 @@ export class OnchainCommitmentsService {
     let token: { address: string; decimals: number; symbol: string } | null =
       null;
     let amount: string | null = null;
+    const milestoneRows = await this.prisma.client.milestone.findMany({
+      where: { commitmentId },
+      orderBy: { index: 'asc' },
+    });
+    let milestones:
+      | {
+          title: string;
+          amount: string;
+          settlementWindow: string;
+          requiredApprovals: number;
+        }[]
+      | null = null;
     if (!commitment.tokenAddress) {
       blockers.push('Set the token contract address of the commitment');
     } else {
@@ -69,6 +82,12 @@ export class OnchainCommitmentsService {
         );
         token = { address: commitment.tokenAddress, decimals, symbol };
         amount = toBaseUnits(commitment.amount.toFixed(), decimals).toString();
+        milestones = milestoneRows.map((m) => ({
+          title: m.title,
+          amount: toBaseUnits(m.amount.toFixed(), decimals).toString(),
+          settlementWindow: (m.deadlineDays * 86_400).toString(),
+          requiredApprovals: m.requiredApprovals,
+        }));
       } catch (error) {
         blockers.push(
           `Token ${commitment.tokenAddress}: ${this.chain.describe(error)}`,
@@ -99,6 +118,10 @@ export class OnchainCommitmentsService {
               title: true,
               onchainId: true,
               onchainStatus: true,
+              milestones: {
+                orderBy: { index: 'asc' },
+                select: { index: true, title: true, amount: true, status: true },
+              },
             },
             orderBy: { createdAt: 'asc' },
           })
@@ -113,6 +136,15 @@ export class OnchainCommitmentsService {
     } else if (parents.length === 1) {
       parentId = parents[0].onchainId!.toString();
     }
+    const parent = parents.find((p) => p.onchainId!.toString() === parentId);
+    if (parentMilestone !== 0) {
+      if (!parent)
+        blockers.push('A parent milestone needs an on-chain parent');
+      else if (parentMilestone > parent.milestones.length)
+        blockers.push(
+          `The parent has ${parent.milestones.length} milestone(s); milestone ${parentMilestone} does not exist`,
+        );
+    }
 
     return {
       ready: blockers.length === 0,
@@ -125,7 +157,17 @@ export class OnchainCommitmentsService {
       parentCandidates: parents.map((p) => ({
         ...p,
         onchainId: p.onchainId!.toString(),
+        milestones: p.milestones.map((m) => ({ ...m, amount: m.amount.toFixed() })),
       })),
+      /**
+       * `register` for a single milestone (unchanged v1 call), otherwise
+       * `registerWithMilestones(params, milestones, parentMilestone)` with the
+       * commitment-level settlementWindow and requiredApprovals set to 0.
+       */
+      function:
+        milestoneRows.length === 1 && parentMilestone === 0
+          ? ('register' as const)
+          : ('registerWithMilestones' as const),
       params:
         blockers.length === 0
           ? {
@@ -144,6 +186,8 @@ export class OnchainCommitmentsService {
               parentId,
             }
           : null,
+      milestones: blockers.length === 0 ? milestones : null,
+      parentMilestone: parentId === '0' ? 0 : parentMilestone,
     };
   }
 
@@ -174,6 +218,7 @@ export class OnchainCommitmentsService {
         approvers: commitment.onchainApprovers,
         amount: commitment.onchainAmount,
         parentId: commitment.onchainParentId,
+        parentMilestone: commitment.onchainParentMilestone,
         registeredTxHash: commitment.onchainRegisteredTxHash,
         linkedAt: commitment.onchainLinkedAt,
         settlementExpiresAt: commitment.settlementExpiresAt,

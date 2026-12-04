@@ -32,7 +32,7 @@ export function ReleaseCard({ x }: { x: ExecutionDetail }) {
   })
   return (
     <Card>
-      <CardHeader title="On-chain release" description="EscrowManager.release with the approvers' signatures" />
+      <CardHeader title="On-chain release" description={`EscrowManager.release of milestone ${x.milestoneIndex + 1} with its approvers' signatures`} />
       <CardBody className="space-y-3 text-[13px]">
         <QueryView query={pkg} loading={<LoadingRows rows={2} />}>
           {(p) => (
@@ -62,13 +62,13 @@ export function ReleaseCard({ x }: { x: ExecutionDetail }) {
                     address: p.call.contract,
                     abi: EscrowManagerAbi,
                     fn: 'release',
-                    args: [BigInt(a.commitmentId), a.migrationRef, BigInt(a.deadline), a.signers, a.signatures],
+                    args: [BigInt(a.commitmentId), BigInt(a.milestoneIndex), a.migrationRef, BigInt(a.deadline), a.signers, a.signatures],
                   })
                 }}
               >
                 Submit release transaction
               </Button>
-              <TxStatus state={tx.state} label="Release" />
+              <TxStatus state={tx.state} label="Release" confirmed={x.status === 'CONFIRMED' && tx.state.phase === 'mined' && tx.state.hash === x.txHash} />
             </>
           )}
         </QueryView>

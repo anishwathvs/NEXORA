@@ -25,6 +25,13 @@ export enum TriggerSource {
   Oracle,
   ParentExecuted,
 }
+export enum MilestoneStatus {
+  None,
+  Pending,
+  Open,
+  Released,
+  Expired,
+}
 export enum RefundReason {
   Cancelled,
   Expired,
@@ -83,11 +90,12 @@ export async function deployNexora() {
   async function approvals(
     commitmentId: bigint,
     signers = [approverA, approverB],
-    overrides: Partial<{ migrationRef: string; recipient: string; amount: bigint; deadline: bigint; token: string; escrowAddress: typeof escrow }> = {},
+    overrides: Partial<{ milestoneIndex: bigint; migrationRef: string; recipient: string; amount: bigint; deadline: bigint; token: string; escrowAddress: typeof escrow }> = {},
   ) {
     const deadline = overrides.deadline ?? BigInt(await networkHelpers.time.latest()) + DAY;
     const approval = {
       commitmentId,
+      milestoneIndex: overrides.milestoneIndex ?? 0n,
       migrationRef: overrides.migrationRef ?? ids.migration,
       recipient: overrides.recipient ?? recipient.address,
       token: overrides.token ?? (token.target as string),
@@ -103,7 +111,37 @@ export async function deployNexora() {
     return { deadline, ...sortBySigner(entries) };
   }
 
+  /** Registers a milestone commitment as the sponsor and returns its id. */
+  async function registerMilestones(
+    milestones: { amount: bigint; settlementWindow: bigint; requiredApprovals: number }[],
+    overrides: RegisterOverrides = {},
+    parentMilestone = 0n,
+    owner = sponsor,
+  ) {
+    const p = params({
+      amount: milestones.reduce((sum, m) => sum + m.amount, 0n),
+      settlementWindow: 0n,
+      requiredApprovals: 0,
+      ...overrides,
+    });
+    const id = await registry.connect(owner).registerWithMilestones.staticCall(p, milestones, parentMilestone);
+    await registry.connect(owner).registerWithMilestones(p, milestones, parentMilestone);
+    return id;
+  }
+
+  /** Deposited = released + refunded + held, and the token balance covers held. */
+  async function expectInvariant(commitmentId: bigint) {
+    const a = await escrow.accountOf(commitmentId);
+    const held = await escrow.heldBalance(commitmentId);
+    if (a.deposited !== a.released + a.refunded + held) {
+      throw new Error(`invariant broken: ${a.deposited} != ${a.released} + ${a.refunded} + ${held}`);
+    }
+    return { deposited: a.deposited, released: a.released, refunded: a.refunded, held };
+  }
+
   return {
+    registerMilestones,
+    expectInvariant,
     admin,
     oracle,
     sponsor,

@@ -5,10 +5,10 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type {
-  Commitment,
-  CommitmentStatus,
+import {
   Prisma,
+  type Commitment,
+  type CommitmentStatus,
 } from '../../generated/prisma/client.js';
 import type { AuthUser } from '../../common/auth/auth-user.js';
 import { AuditService, type Db } from '../../common/audit/audit.service.js';
@@ -18,8 +18,17 @@ import { ProjectAccessService } from '../projects/project-access.service.js';
 import {
   assertTransition,
   describeCommitment,
+  TERMINAL_STATUSES,
   validateCommitmentTerms,
 } from './commitment-rules.js';
+import {
+  defaultMilestone,
+  settledOutcome,
+  validateMilestonePlan,
+  type MilestoneTerms,
+} from './milestone-rules.js';
+
+const DAY_MS = 86_400_000;
 import type {
   CreateCommitmentDto,
   ListCommitmentsDto,
@@ -76,6 +85,13 @@ export class CommitmentsService {
       deadlineDays: dto.conditions.deadlineDays,
       requireFullFunding: dto.conditions.requireFullFunding,
     });
+    errors.push(
+      ...validateMilestonePlan(this.milestonePlan(dto), {
+        amount: dto.action.amount,
+        deadlineDays: dto.conditions.deadlineDays,
+        requiredApprovals: dto.conditions.requiredApprovals,
+      }),
+    );
     const warnings: string[] = [];
 
     const ids = [
@@ -189,6 +205,19 @@ export class CommitmentsService {
     };
   }
 
+  /** The milestone plan of a create request (default: one milestone). */
+  milestonePlan(dto: CreateCommitmentDto): MilestoneTerms[] {
+    return (
+      dto.milestones ?? [
+        defaultMilestone({
+          amount: dto.action.amount,
+          deadlineDays: dto.conditions.deadlineDays,
+          requiredApprovals: dto.conditions.requiredApprovals,
+        }),
+      ]
+    );
+  }
+
   private async eligibleReviewerCount(
     upstreamId: string,
     sponsorId: string,
@@ -246,6 +275,15 @@ export class CommitmentsService {
           tokenSymbol: dto.action.tokenSymbol,
           tokenAddress: dto.action.tokenAddress,
           recipientAddress: dto.action.recipientAddress,
+          milestones: {
+            create: this.milestonePlan(dto).map((m, index) => ({
+              index,
+              title: m.title,
+              amount: m.amount,
+              deadlineDays: m.deadlineDays,
+              requiredApprovals: m.requiredApprovals,
+            })),
+          },
         },
       });
       await this.audit.record(tx, {
@@ -312,6 +350,31 @@ export class CommitmentsService {
           dto.action?.recipientAddress ?? current.recipientAddress ?? undefined,
       },
     };
+    const existing = await this.prisma.client.milestone.findMany({
+      where: { commitmentId: id },
+      orderBy: { index: 'asc' },
+    });
+    // A single-milestone commitment keeps following the commitment terms;
+    // a multi-milestone plan changes only when a new plan is sent.
+    merged.milestones =
+      dto.milestones ??
+      (existing.length > 1
+        ? existing.map((m) => ({
+            title: m.title,
+            amount: m.amount.toFixed(),
+            deadlineDays: m.deadlineDays,
+            requiredApprovals: m.requiredApprovals,
+          }))
+        : [
+            {
+              ...defaultMilestone({
+                amount: merged.action.amount,
+                deadlineDays: merged.conditions.deadlineDays,
+                requiredApprovals: merged.conditions.requiredApprovals,
+              }),
+              title: existing[0]?.title ?? 'Full migration',
+            },
+          ]);
     const validation = await this.validate(merged, user);
     if (!validation.valid)
       throw new BadRequestException({
@@ -341,6 +404,17 @@ export class CommitmentsService {
         throw new ConflictException(
           'Commitment changed concurrently; reload and retry',
         );
+      await tx.milestone.deleteMany({ where: { commitmentId: id } });
+      await tx.milestone.createMany({
+        data: merged.milestones!.map((m, index) => ({
+          commitmentId: id,
+          index,
+          title: m.title,
+          amount: m.amount,
+          deadlineDays: m.deadlineDays,
+          requiredApprovals: m.requiredApprovals,
+        })),
+      });
       await this.audit.record(tx, {
         actorId: user.id,
         action: 'commitment.updated',
@@ -352,7 +426,10 @@ export class CommitmentsService {
     });
   }
 
-  async list(query: ListCommitmentsDto, user: AuthUser): Promise<Page<unknown>> {
+  async list(
+    query: ListCommitmentsDto,
+    user: AuthUser,
+  ): Promise<Page<unknown>> {
     let mine: Prisma.CommitmentWhereInput = {};
     if (query.mine) {
       const projectIds = (
@@ -400,6 +477,17 @@ export class CommitmentsService {
           sponsorProject: { select: projectSummary },
           upstreamProject: { select: projectSummary },
           downstreamProject: { select: projectSummary },
+          milestones: {
+            orderBy: { index: 'asc' },
+            select: {
+              index: true,
+              title: true,
+              amount: true,
+              requiredApprovals: true,
+              status: true,
+              deadlineAt: true,
+            },
+          },
         },
       }),
       db.commitment.count({ where }),
@@ -430,11 +518,16 @@ export class CommitmentsService {
           include: { approvals: true },
         },
         executions: { orderBy: { createdAt: 'asc' } },
+        milestones: { orderBy: { index: 'asc' } },
       },
     });
     if (!commitment) throw new NotFoundException(`Commitment ${id} not found`);
     return {
       ...commitment,
+      milestones: this.withAccounting(
+        commitment.milestones,
+        commitment.escrowRecords,
+      ),
       summary: describeCommitment({
         ...commitment,
         upstreamName: commitment.upstreamProject.name,
@@ -544,31 +637,229 @@ export class CommitmentsService {
     return db.commitment.findUniqueOrThrow({ where: { id } });
   }
 
-  /** Moves triggered commitments past their deadline to EXPIRED. */
+  /**
+   * Expires open milestones past their own deadline, then settles commitments
+   * with nothing left open: EXECUTED if a milestone was released, otherwise
+   * EXPIRED. For a commitment registered on-chain the registry is
+   * authoritative; the listener applies its MilestoneExpired events instead.
+   */
   async expireOverdue(actor: AuthUser | null, now = new Date()) {
+    const lapsed = await this.prisma.client.milestone.findMany({
+      where: {
+        status: 'OPEN',
+        deadlineAt: { lt: now },
+        commitment: { onchainId: null },
+      },
+      select: { commitmentId: true, index: true },
+    });
+    for (const m of lapsed) {
+      await this.prisma.client.$transaction((tx) =>
+        this.expireMilestone(tx, m.commitmentId, m.index, {
+          actorId: actor?.id ?? null,
+          at: now,
+        }),
+      );
+    }
+    // v1 rule, kept: a triggered commitment past its overall deadline expires.
     const overdue = await this.prisma.client.commitment.findMany({
       where: {
         status: { in: ['TRIGGERED', 'MIGRATION_SUBMITTED'] },
         deadlineAt: { lt: now },
       },
-      select: { id: true, status: true },
+      select: { id: true },
     });
     const expired: string[] = [];
     for (const c of overdue) {
       try {
-        await this.prisma.client.$transaction((tx) =>
-          this.transition(tx, c.id, [c.status], 'EXPIRED', {
+        const settled = await this.prisma.client.$transaction(async (tx) => {
+          await tx.milestone.updateMany({
+            where: { commitmentId: c.id, status: { in: ['PENDING', 'OPEN'] } },
+            data: { status: 'EXPIRED', expiredAt: now },
+          });
+          return this.settleMilestones(tx, c.id, {
             actorId: actor?.id ?? null,
-            action: 'commitment.expired',
-            data: { expiredAt: now },
-          }),
-        );
-        expired.push(c.id);
+            reason: 'deadline passed',
+          });
+        });
+        if (settled === 'EXPIRED') expired.push(c.id);
       } catch (error) {
         if (!(error instanceof ConflictException)) throw error;
       }
     }
     return { expired };
+  }
+
+  // ─── Milestones ─────────────────────────────────────────────────────────
+
+  /** Opens every pending milestone when the commitment triggers. */
+  async openMilestones(db: Db, commitmentId: string, triggeredAt: Date) {
+    const pending = await db.milestone.findMany({
+      where: { commitmentId, status: 'PENDING' },
+    });
+    for (const m of pending) {
+      await db.milestone.updateMany({
+        where: { id: m.id, status: 'PENDING' },
+        data: {
+          status: 'OPEN',
+          deadlineAt: new Date(triggeredAt.getTime() + m.deadlineDays * DAY_MS),
+        },
+      });
+    }
+  }
+
+  /**
+   * Expires one open milestone (compare-and-set), withdraws migrations still
+   * in review for it, then settles the commitment.
+   */
+  async expireMilestone(
+    db: Db,
+    commitmentId: string,
+    index: number,
+    options: { actorId: string | null; at?: Date; txHash?: string },
+  ) {
+    const updated = await db.milestone.updateMany({
+      where: { commitmentId, index, status: { in: ['PENDING', 'OPEN'] } },
+      data: { status: 'EXPIRED', expiredAt: options.at ?? new Date() },
+    });
+    if (updated.count === 0) return null;
+    const stale = await db.migrationPR.findMany({
+      where: {
+        commitmentId,
+        milestoneIndex: index,
+        reviewStatus: 'PENDING_REVIEW',
+      },
+      select: { id: true },
+    });
+    for (const pr of stale) {
+      await db.migrationPR.update({
+        where: { id: pr.id },
+        data: { reviewStatus: 'REJECTED' },
+      });
+      await this.audit.record(db, {
+        actorId: options.actorId,
+        action: 'migration.milestone_expired',
+        entityType: 'MigrationPR',
+        entityId: pr.id,
+        metadata: {
+          commitmentId,
+          milestoneIndex: index,
+          txHash: options.txHash ?? null,
+        },
+      });
+    }
+    await this.audit.record(db, {
+      actorId: options.actorId,
+      action: 'milestone.expired',
+      entityType: 'Commitment',
+      entityId: commitmentId,
+      metadata: { milestoneIndex: index, txHash: options.txHash ?? null },
+    });
+    return this.settleMilestones(db, commitmentId, {
+      actorId: options.actorId,
+      reason: `milestone ${index} expired`,
+      txHash: options.txHash,
+    });
+  }
+
+  /**
+   * Aligns the commitment status with its milestones after one of them
+   * settled: EXECUTED once none is open and one was released, EXPIRED once
+   * none is open and none was released, and back to TRIGGERED when the
+   * milestone under review or approval is no longer open but others are.
+   * An EXECUTING commitment is left to the execution hooks.
+   */
+  async settleMilestones(
+    db: Db,
+    commitmentId: string,
+    options: { actorId: string | null; reason: string; txHash?: string },
+  ) {
+    const commitment = await db.commitment.findUniqueOrThrow({
+      where: { id: commitmentId },
+      include: { milestones: { select: { index: true, status: true } } },
+    });
+    const status = commitment.status;
+    if (TERMINAL_STATUSES.includes(status) || status === 'EXECUTING')
+      return null;
+    if (status === 'DRAFT' || status === 'ACTIVE') return null;
+    const outcome = settledOutcome(commitment.milestones.map((m) => m.status));
+    const metadata = { reason: options.reason, txHash: options.txHash ?? null };
+    if (outcome === 'EXECUTED') {
+      await this.transition(db, commitmentId, [status], 'EXECUTED', {
+        actorId: options.actorId,
+        action: 'commitment.milestones_settled',
+        data: { executedAt: new Date() },
+        metadata,
+      });
+      return 'EXECUTED' as const;
+    }
+    if (outcome === 'EXPIRED') {
+      await this.transition(db, commitmentId, [status], 'EXPIRED', {
+        actorId: options.actorId,
+        action: 'commitment.expired',
+        data: { expiredAt: new Date() },
+        metadata,
+      });
+      return 'EXPIRED' as const;
+    }
+    if (status === 'MIGRATION_SUBMITTED' || status === 'APPROVED') {
+      const inFlight = await db.migrationPR.count({
+        where: {
+          commitmentId,
+          reviewStatus:
+            status === 'MIGRATION_SUBMITTED' ? 'PENDING_REVIEW' : 'APPROVED',
+          executions:
+            status === 'APPROVED'
+              ? { some: { status: { in: ['PENDING', 'SUBMITTED'] } } }
+              : undefined,
+        },
+      });
+      if (inFlight === 0) {
+        await this.transition(db, commitmentId, [status], 'TRIGGERED', {
+          actorId: options.actorId,
+          action: 'commitment.milestone_reopened',
+          metadata,
+        });
+        return 'TRIGGERED' as const;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Per-milestone released and refunded amounts from confirmed escrow
+   * records only, with the remaining allocation.
+   */
+  withAccounting<
+    M extends { index: number; amount: Prisma.Decimal; status: string },
+  >(
+    milestones: M[],
+    records: {
+      type: string;
+      status: string;
+      amount: Prisma.Decimal;
+      milestoneIndex: number | null;
+    }[],
+  ) {
+    return milestones.map((m) => {
+      const sum = (type: string) =>
+        records
+          .filter(
+            (r) =>
+              r.status === 'CONFIRMED' &&
+              r.type === type &&
+              r.milestoneIndex === m.index,
+          )
+          .reduce((acc, r) => acc.plus(r.amount), new Prisma.Decimal(0));
+      const released = sum('RELEASE');
+      const refunded = sum('REFUND');
+      return {
+        ...m,
+        releasedAmount: released.toFixed(),
+        refundedAmount: refunded.toFixed(),
+        /** Allocation not yet released or refunded. */
+        remainingAmount: m.amount.minus(released).minus(refunded).toFixed(),
+      };
+    });
   }
 
   assertSponsorAccess(commitment: Commitment, user: AuthUser) {

@@ -112,9 +112,9 @@ describe('EscrowManager', function () {
       const { deadline, signers, signatures } = await approvals(id);
 
       // Any relayer may submit; the destination is fixed by the commitment.
-      await expect(escrow.connect(relayer).release(id, ids.migration, deadline, signers, signatures))
+      await expect(escrow.connect(relayer).release(id, 0n, ids.migration, deadline, signers, signatures))
         .to.emit(escrow, 'FundsReleased')
-        .withArgs(id, ids.migration, recipient.address, token.target, AMOUNT, signers)
+        .withArgs(id, ids.migration, recipient.address, 0n, token.target, AMOUNT, signers)
         .and.to.emit(registry, 'CommitmentExecuted')
         .withArgs(id, ids.migration, anyValue);
 
@@ -133,13 +133,13 @@ describe('EscrowManager', function () {
       const wallet = await ethers.deployContract('ERC1271Wallet', [approverB.address]);
       const id = await triggeredAndFunded({ approvers: [approverA.address, wallet.target], requiredApprovals: 2 });
       const deadline = BigInt(await time.latest()) + DAY;
-      const approval = { commitmentId: id, migrationRef: ids.migration, recipient: recipient.address, token: token.target as string, amount: AMOUNT, deadline };
+      const approval = { commitmentId: id, milestoneIndex: 0n, migrationRef: ids.migration, recipient: recipient.address, token: token.target as string, amount: AMOUNT, deadline };
       const { signers, signatures } = sortBySigner([
         { signer: approverA.address, signature: await signRelease(approverA, escrow, chainId, approval) },
         // The wallet's owner key signs on the wallet's behalf.
         { signer: wallet.target as string, signature: await signRelease(approverB, escrow, chainId, approval) },
       ]);
-      await expect(escrow.connect(sponsor).release(id, ids.migration, deadline, signers, signatures)).to.emit(escrow, 'FundsReleased');
+      await expect(escrow.connect(sponsor).release(id, 0n, ids.migration, deadline, signers, signatures)).to.emit(escrow, 'FundsReleased');
       expect(await registry.statusOf(id)).to.equal(Status.Executed);
     });
 
@@ -147,13 +147,13 @@ describe('EscrowManager', function () {
       const { triggeredAndFunded, approvals, escrow, sponsor, token, recipient } = await loadFixture(deployNexora);
       const id = await triggeredAndFunded();
       const { deadline, signers, signatures } = await approvals(id);
-      await escrow.release(id, ids.migration, deadline, signers, signatures);
+      await escrow.release(id, 0n, ids.migration, deadline, signers, signatures);
 
-      await expect(escrow.release(id, ids.migration, deadline, signers, signatures))
+      await expect(escrow.release(id, 0n, ids.migration, deadline, signers, signatures))
         .to.be.revertedWithCustomError(escrow, 'NotTriggered')
         .withArgs(id, Status.Executed);
       const other = await approvals(id, undefined, { migrationRef: ids.otherMigration });
-      await expect(escrow.release(id, ids.otherMigration, other.deadline, other.signers, other.signatures)).to.be.revertedWithCustomError(
+      await expect(escrow.release(id, 0n, ids.otherMigration, other.deadline, other.signers, other.signatures)).to.be.revertedWithCustomError(
         escrow,
         'NotTriggered',
       );
@@ -168,7 +168,7 @@ describe('EscrowManager', function () {
         const { triggeredAndFunded, approvals, escrow, approverA } = await loadFixture(deployNexora);
         const id = await triggeredAndFunded();
         const { deadline, signers, signatures } = await approvals(id, [approverA]);
-        await expect(escrow.release(id, ids.migration, deadline, signers, signatures))
+        await expect(escrow.release(id, 0n, ids.migration, deadline, signers, signatures))
           .to.be.revertedWithCustomError(escrow, 'InsufficientApprovals')
           .withArgs(1n, 2n);
       });
@@ -178,7 +178,7 @@ describe('EscrowManager', function () {
         const id = await triggeredAndFunded();
         for (const outsider of [stranger, recipient, sponsor]) {
           const { deadline, signers, signatures } = await approvals(id, [approverA, outsider]);
-          await expect(escrow.release(id, ids.migration, deadline, signers, signatures))
+          await expect(escrow.release(id, 0n, ids.migration, deadline, signers, signatures))
             .to.be.revertedWithCustomError(escrow, 'NotAnApprover')
             .withArgs(id, outsider.address);
         }
@@ -188,13 +188,13 @@ describe('EscrowManager', function () {
         const { triggeredAndFunded, approvals, escrow, approverA, approverB } = await loadFixture(deployNexora);
         const id = await triggeredAndFunded();
         const { deadline, signers, signatures } = await approvals(id, [approverA, approverB]);
-        await expect(escrow.release(id, ids.migration, deadline, [signers[0], signers[0]], [signatures[0], signatures[0]]))
+        await expect(escrow.release(id, 0n, ids.migration, deadline, [signers[0], signers[0]], [signatures[0], signatures[0]]))
           .to.be.revertedWithCustomError(escrow, 'SignersNotSorted')
           .withArgs(signers[0]);
         await expect(
-          escrow.release(id, ids.migration, deadline, [...signers].reverse(), [...signatures].reverse()),
+          escrow.release(id, 0n, ids.migration, deadline, [...signers].reverse(), [...signatures].reverse()),
         ).to.be.revertedWithCustomError(escrow, 'SignersNotSorted');
-        await expect(escrow.release(id, ids.migration, deadline, signers, [signatures[0]]))
+        await expect(escrow.release(id, 0n, ids.migration, deadline, signers, [signatures[0]]))
           .to.be.revertedWithCustomError(escrow, 'ApprovalCountMismatch')
           .withArgs(2n, 1n);
       });
@@ -210,20 +210,20 @@ describe('EscrowManager', function () {
         ];
         for (const v of variants) {
           const { deadline, signers, signatures } = await approvals(id, [approverA, approverB], v);
-          await expect(escrow.release(id, ids.migration, deadline, signers, signatures)).to.be.revertedWithCustomError(
+          await expect(escrow.release(id, 0n, ids.migration, deadline, signers, signatures)).to.be.revertedWithCustomError(
             escrow,
             'InvalidSignature',
           );
         }
         // Signatures are bound to their deadline.
         const signed = await approvals(id);
-        await expect(escrow.release(id, ids.migration, signed.deadline + 1n, signed.signers, signed.signatures)).to.be.revertedWithCustomError(
+        await expect(escrow.release(id, 0n, ids.migration, signed.deadline + 1n, signed.signers, signed.signatures)).to.be.revertedWithCustomError(
           escrow,
           'InvalidSignature',
         );
         // Garbage bytes.
         await expect(
-          escrow.release(id, ids.migration, signed.deadline, signed.signers, [signed.signatures[0], '0x1234']),
+          escrow.release(id, 0n, ids.migration, signed.deadline, signed.signers, [signed.signatures[0], '0x1234']),
         ).to.be.revertedWithCustomError(escrow, 'InvalidSignature');
       });
 
@@ -232,13 +232,13 @@ describe('EscrowManager', function () {
         const first = await triggeredAndFunded();
         const second = await triggeredAndFunded({ offchainId: ids.commitment2 });
         const forFirst = await approvals(first);
-        await expect(escrow.release(second, ids.migration, forFirst.deadline, forFirst.signers, forFirst.signatures)).to.be.revertedWithCustomError(
+        await expect(escrow.release(second, 0n, ids.migration, forFirst.deadline, forFirst.signers, forFirst.signatures)).to.be.revertedWithCustomError(
           escrow,
           'InvalidSignature',
         );
         const otherEscrow = await ethers.deployContract('EscrowManager', [admin.address, registry.target]);
         const forOther = await approvals(first, undefined, { escrowAddress: otherEscrow });
-        await expect(escrow.release(first, ids.migration, forOther.deadline, forOther.signers, forOther.signatures)).to.be.revertedWithCustomError(
+        await expect(escrow.release(first, 0n, ids.migration, forOther.deadline, forOther.signers, forOther.signatures)).to.be.revertedWithCustomError(
           escrow,
           'InvalidSignature',
         );
@@ -250,11 +250,11 @@ describe('EscrowManager', function () {
         const now = BigInt(await time.latest());
         const { signers, signatures } = await approvals(id, undefined, { deadline: now + 60n });
         await time.increase(61n);
-        await expect(escrow.release(id, ids.migration, now + 60n, signers, signatures))
+        await expect(escrow.release(id, 0n, ids.migration, now + 60n, signers, signatures))
           .to.be.revertedWithCustomError(escrow, 'ApprovalExpired')
           .withArgs(now + 60n);
         const fresh = await approvals(id, undefined, { migrationRef: ethers.ZeroHash });
-        await expect(escrow.release(id, ethers.ZeroHash, fresh.deadline, fresh.signers, fresh.signatures)).to.be.revertedWithCustomError(
+        await expect(escrow.release(id, 0n, ethers.ZeroHash, fresh.deadline, fresh.signers, fresh.signatures)).to.be.revertedWithCustomError(
           escrow,
           'InvalidMigrationRef',
         );
@@ -267,15 +267,15 @@ describe('EscrowManager', function () {
       await registry.connect(sponsor).activate(id);
       await escrow.connect(sponsor).deposit(id, USDC(1000));
       const signed = await approvals(id);
-      await expect(escrow.release(id, ids.migration, signed.deadline, signed.signers, signed.signatures))
+      await expect(escrow.release(id, 0n, ids.migration, signed.deadline, signed.signers, signed.signatures))
         .to.be.revertedWithCustomError(escrow, 'NotTriggered')
         .withArgs(id, Status.Active);
       await registry.connect(oracle).trigger(id, ids.event);
-      await expect(escrow.release(id, ids.migration, signed.deadline, signed.signers, signed.signatures))
-        .to.be.revertedWithCustomError(escrow, 'NotFullyFunded')
+      await expect(escrow.release(id, 0n, ids.migration, signed.deadline, signed.signers, signed.signatures))
+        .to.be.revertedWithCustomError(escrow, 'InsufficientEscrow')
         .withArgs(id, USDC(1000), AMOUNT);
       await escrow.connect(sponsor).deposit(id, USDC(500));
-      await expect(escrow.release(id, ids.migration, signed.deadline, signed.signers, signed.signatures)).to.emit(
+      await expect(escrow.release(id, 0n, ids.migration, signed.deadline, signed.signers, signed.signatures)).to.emit(
         escrow,
         'FundsReleased',
       );
@@ -309,7 +309,7 @@ describe('EscrowManager', function () {
 
       const { expiresAt } = await registry.getCommitment(id);
       await time.increaseTo(expiresAt + 1n);
-      await expect(escrow.release(id, ids.migration, signed.deadline, signed.signers, signed.signatures))
+      await expect(escrow.release(id, 0n, ids.migration, signed.deadline, signed.signers, signed.signatures))
         .to.be.revertedWithCustomError(escrow, 'SettlementWindowClosed')
         .withArgs(id, expiresAt);
 
@@ -321,7 +321,7 @@ describe('EscrowManager', function () {
         .withArgs(id, sponsor.address, token.target, AMOUNT, RefundReason.Expired);
       expect(await token.balanceOf(sponsor.address)).to.equal(before + AMOUNT);
       expect(await registry.statusOf(id)).to.equal(Status.Expired);
-      await expect(escrow.release(id, ids.migration, signed.deadline, signed.signers, signed.signatures)).to.be.revertedWithCustomError(
+      await expect(escrow.release(id, 0n, ids.migration, signed.deadline, signed.signers, signed.signatures)).to.be.revertedWithCustomError(
         escrow,
         'NotTriggered',
       );
@@ -390,9 +390,9 @@ describe('EscrowManager', function () {
       const { deadline, signers, signatures } = await approvals(id, undefined, { token: evil.target as string });
       await evil.arm(
         escrow.target,
-        escrow.interface.encodeFunctionData('release', [id, ids.migration, deadline, signers, signatures]),
+        escrow.interface.encodeFunctionData('release', [id, 0n, ids.migration, deadline, signers, signatures]),
       );
-      await expect(escrow.release(id, ids.migration, deadline, signers, signatures)).to.be.revertedWithCustomError(
+      await expect(escrow.release(id, 0n, ids.migration, deadline, signers, signatures)).to.be.revertedWithCustomError(
         escrow,
         'ReentrancyGuardReentrantCall',
       );
@@ -422,14 +422,14 @@ describe('EscrowManager', function () {
       await expect(escrow.connect(stranger).pause()).to.be.revertedWithCustomError(escrow, 'AccessControlUnauthorizedAccount');
       await escrow.connect(admin).pause();
       await expect(escrow.connect(sponsor).deposit(cancelled, 1n)).to.be.revertedWithCustomError(escrow, 'EnforcedPause');
-      await expect(escrow.release(id, ids.migration, signed.deadline, signed.signers, signed.signatures)).to.be.revertedWithCustomError(
+      await expect(escrow.release(id, 0n, ids.migration, signed.deadline, signed.signers, signed.signatures)).to.be.revertedWithCustomError(
         escrow,
         'EnforcedPause',
       );
       await expect(escrow.connect(sponsor).refund(cancelled)).to.be.revertedWithCustomError(escrow, 'EnforcedPause');
 
       await escrow.connect(admin).unpause();
-      await expect(escrow.release(id, ids.migration, signed.deadline, signed.signers, signed.signatures)).to.emit(escrow, 'FundsReleased');
+      await expect(escrow.release(id, 0n, ids.migration, signed.deadline, signed.signers, signed.signatures)).to.emit(escrow, 'FundsReleased');
       await expect(escrow.connect(sponsor).refund(cancelled)).to.emit(escrow, 'FundsRefunded');
     });
 
@@ -438,7 +438,7 @@ describe('EscrowManager', function () {
       const id = await triggeredAndFunded();
       const signed = await approvals(id);
       await registry.connect(admin).pause();
-      await expect(escrow.release(id, ids.migration, signed.deadline, signed.signers, signed.signatures)).to.be.revertedWithCustomError(
+      await expect(escrow.release(id, 0n, ids.migration, signed.deadline, signed.signers, signed.signatures)).to.be.revertedWithCustomError(
         registry,
         'EnforcedPause',
       );
@@ -454,7 +454,7 @@ describe('EscrowManager', function () {
       expect(await token.balanceOf(escrow.target)).to.equal(AMOUNT + USDC(300));
 
       const signed = await approvals(a);
-      await escrow.release(a, ids.migration, signed.deadline, signed.signers, signed.signatures);
+      await escrow.release(a, 0n, ids.migration, signed.deadline, signed.signers, signed.signatures);
       expect(await escrow.heldBalance(b)).to.equal(USDC(300));
       expect(await token.balanceOf(escrow.target)).to.equal(USDC(300));
       expect(await token.balanceOf(recipient.address)).to.equal(AMOUNT);
@@ -463,7 +463,7 @@ describe('EscrowManager', function () {
       await registry.connect(sponsor).activate(b);
       await escrow.connect(sponsor).deposit(b, USDC(400));
       await registry.connect(sponsor).trigger(b, ids.event);
-      await expect(escrow.release(b, ids.migration, signed.deadline, signed.signers, signed.signatures)).to.be.revertedWithCustomError(
+      await expect(escrow.release(b, 0n, ids.migration, signed.deadline, signed.signers, signed.signatures)).to.be.revertedWithCustomError(
         escrow,
         'InvalidSignature',
       );
@@ -493,7 +493,7 @@ describe('EscrowManager', function () {
         .withArgs(parent);
 
       const signed = await approvals(parent);
-      await escrow.release(parent, ids.migration, signed.deadline, signed.signers, signed.signatures);
+      await escrow.release(parent, 0n, ids.migration, signed.deadline, signed.signers, signed.signatures);
 
       await expect(registry.connect(stranger).triggerByParent(child))
         .to.emit(registry, 'CommitmentTriggered')
@@ -513,11 +513,12 @@ describe('EscrowManager', function () {
   describe('EIP-712 domain', function () {
     it('exposes the digest approvers sign', async function () {
       const { escrow, chainId, recipient, token } = await loadFixture(deployNexora);
-      const approval = { commitmentId: 1n, migrationRef: ids.migration, recipient: recipient.address, token: token.target as string, amount: AMOUNT, deadline: 123n };
+      const approval = { commitmentId: 1n, milestoneIndex: 3n, migrationRef: ids.migration, recipient: recipient.address, token: token.target as string, amount: AMOUNT, deadline: 123n };
       const expected = ethers.TypedDataEncoder.hash(
-        { name: 'NEXORA Escrow', version: '1', chainId, verifyingContract: escrow.target as string },
+        { name: 'NEXORA Escrow', version: '2', chainId, verifyingContract: escrow.target as string },
         { ReleaseApproval: [
           { name: 'commitmentId', type: 'uint256' },
+          { name: 'milestoneIndex', type: 'uint256' },
           { name: 'migrationRef', type: 'bytes32' },
           { name: 'recipient', type: 'address' },
           { name: 'token', type: 'address' },
@@ -526,7 +527,7 @@ describe('EscrowManager', function () {
         ] },
         approval,
       );
-      expect(await escrow.releaseApprovalDigest(1n, ids.migration, recipient.address, token.target, AMOUNT, 123n)).to.equal(expected);
+      expect(await escrow.releaseApprovalDigest(1n, 3n, ids.migration, recipient.address, token.target, AMOUNT, 123n)).to.equal(expected);
     });
 
     it('rejects zero constructor addresses', async function () {

@@ -19,13 +19,17 @@ export const COMMITMENT_TRANSITIONS: Record<
 > = {
   DRAFT: ['ACTIVE', 'CANCELLED'],
   ACTIVE: ['TRIGGERED', 'CANCELLED'],
-  TRIGGERED: ['MIGRATION_SUBMITTED', 'EXPIRED'],
-  // Back to TRIGGERED when reviewers reject or request changes.
-  MIGRATION_SUBMITTED: ['APPROVED', 'TRIGGERED', 'EXPIRED'],
-  // EXPIRED when the on-chain settlement window closes before release.
-  APPROVED: ['EXECUTING', 'EXPIRED'],
-  // Back to APPROVED when an on-chain execution fails and must be retried.
-  EXECUTING: ['EXECUTED', 'APPROVED'],
+  // EXECUTED when the remaining milestones lapse after an earlier release.
+  TRIGGERED: ['MIGRATION_SUBMITTED', 'EXPIRED', 'EXECUTED'],
+  // Back to TRIGGERED when reviewers reject or request changes, or when the
+  // milestone under review expires while others remain open.
+  MIGRATION_SUBMITTED: ['APPROVED', 'TRIGGERED', 'EXPIRED', 'EXECUTED'],
+  // EXPIRED when the on-chain settlement window closes before release;
+  // TRIGGERED / EXECUTED when only the approved milestone lapsed.
+  APPROVED: ['EXECUTING', 'EXPIRED', 'TRIGGERED', 'EXECUTED'],
+  // Back to APPROVED when an on-chain execution fails and must be retried;
+  // TRIGGERED when a milestone was released and others remain open.
+  EXECUTING: ['EXECUTED', 'APPROVED', 'TRIGGERED'],
   EXECUTED: [],
   EXPIRED: [],
   CANCELLED: [],
@@ -89,7 +93,8 @@ export interface ConditionCheck {
     | 'eventType'
     | 'minSeverity'
     | 'majorVersionBump'
-    | 'fullFunding';
+    | 'fullFunding'
+    | 'parentMilestone';
   passed: boolean;
   detail: string;
 }

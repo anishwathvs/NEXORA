@@ -199,11 +199,11 @@ describe('CommitmentRegistry', function () {
   });
 
   describe('execution and expiry', function () {
-    it('refuses markExecuted from anyone but the bound EscrowManager, including the admin', async function () {
+    it('refuses markMilestoneReleased from anyone but the bound EscrowManager, including the admin', async function () {
       const { triggeredAndFunded, registry, admin, sponsor, oracle } = await loadFixture(deployNexora);
       const id = await triggeredAndFunded();
       for (const s of [admin, sponsor, oracle]) {
-        await expect(registry.connect(s).markExecuted(id, ids.migration))
+        await expect(registry.connect(s).markMilestoneReleased(id, 0n, ids.migration))
           .to.be.revertedWithCustomError(registry, 'NotEscrowManager')
           .withArgs(s.address);
       }
@@ -221,7 +221,7 @@ describe('CommitmentRegistry', function () {
         .withArgs(stranger.address, ethers.ZeroHash);
       await expect(fresh.bindEscrowManager(ethers.ZeroAddress)).to.be.revertedWithCustomError(fresh, 'ZeroAddress');
       // Unbound registry: nobody can execute.
-      await expect(fresh.markExecuted(1n, ids.migration)).to.be.revertedWithCustomError(fresh, 'NotEscrowManager');
+      await expect(fresh.markMilestoneReleased(1n, 0n, ids.migration)).to.be.revertedWithCustomError(fresh, 'NotEscrowManager');
     });
 
     it('enforces its own execution rules independently of the EscrowManager', async function () {
@@ -239,18 +239,18 @@ describe('CommitmentRegistry', function () {
       };
 
       const a = await register(ids.commitment);
-      await expect(reg.connect(settler).markExecuted(a, ids.migration))
+      await expect(reg.connect(settler).markMilestoneReleased(a, 0n, ids.migration))
         .to.be.revertedWithCustomError(reg, 'InvalidStatus')
         .withArgs(a, Status.Active);
       await reg.connect(oracle).trigger(a, ids.event);
-      await expect(reg.connect(settler).markExecuted(a, ethers.ZeroHash))
+      await expect(reg.connect(settler).markMilestoneReleased(a, 0n, ethers.ZeroHash))
         .to.be.revertedWithCustomError(reg, 'InvalidParameter')
         .withArgs('executionRef');
-      await expect(reg.connect(settler).markExecuted(a, ids.migration))
+      await expect(reg.connect(settler).markMilestoneReleased(a, 0n, ids.migration))
         .to.emit(reg, 'CommitmentExecuted')
         .withArgs(a, ids.migration, anyValue);
       // Duplicate execution is impossible.
-      await expect(reg.connect(settler).markExecuted(a, ids.otherMigration))
+      await expect(reg.connect(settler).markMilestoneReleased(a, 0n, ids.otherMigration))
         .to.be.revertedWithCustomError(reg, 'InvalidStatus')
         .withArgs(a, Status.Executed);
 
@@ -258,7 +258,7 @@ describe('CommitmentRegistry', function () {
       await reg.connect(oracle).trigger(b, ids.event);
       const { expiresAt } = await reg.getCommitment(b);
       await time.increaseTo(expiresAt + 1n);
-      await expect(reg.connect(settler).markExecuted(b, ids.migration))
+      await expect(reg.connect(settler).markMilestoneReleased(b, 0n, ids.migration))
         .to.be.revertedWithCustomError(reg, 'SettlementWindowClosed')
         .withArgs(b, expiresAt);
     });

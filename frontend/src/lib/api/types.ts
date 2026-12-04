@@ -36,6 +36,7 @@ export type PrReviewStatus = 'PENDING_REVIEW' | 'CHANGES_REQUESTED' | 'APPROVED'
 export type PrMetadataStatus = 'NOT_FETCHED' | 'FETCHED' | 'UNAVAILABLE'
 export type ApprovalDecision = 'APPROVE' | 'REQUEST_CHANGES' | 'REJECT'
 export type ExecutionStatus = 'PENDING' | 'SUBMITTED' | 'CONFIRMED' | 'FAILED'
+export type MilestoneStatus = 'PENDING' | 'OPEN' | 'RELEASED' | 'EXPIRED'
 export type RiskLevel = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL'
 
 export interface Page<T> {
@@ -181,6 +182,8 @@ export interface Commitment {
   onchainApprovers: string[]
   onchainAmount: string | null
   onchainParentId: string | null
+  /** 0: triggers on the parent's full execution; k: on its milestone k. */
+  onchainParentMilestone: number | null
   onchainRegisteredTxHash: string | null
   onchainLinkedAt: string | null
   settlementExpiresAt: string | null
@@ -200,7 +203,34 @@ export interface CommitmentListItem extends Commitment {
   sponsorProject: ProjectSummary
   upstreamProject: ProjectSummary
   downstreamProject: ProjectSummary
+  milestones: MilestoneSummary[]
 }
+
+/** A payable part of a commitment (a commitment has 1–10). */
+export interface Milestone {
+  id: string
+  commitmentId: string
+  /** 0-based, the on-chain milestone index. */
+  index: number
+  title: string
+  amount: string
+  deadlineDays: number
+  requiredApprovals: number
+  status: MilestoneStatus
+  deadlineAt: string | null
+  executionRef: string | null
+  releasedAt: string | null
+  expiredAt: string | null
+}
+
+/** Milestone with amounts derived from confirmed escrow records only. */
+export interface MilestoneWithAccounting extends Milestone {
+  releasedAmount: string
+  refundedAmount: string
+  remainingAmount: string
+}
+
+export type MilestoneSummary = Pick<Milestone, 'index' | 'title' | 'amount' | 'requiredApprovals' | 'status' | 'deadlineAt'>
 
 export interface EscrowRecord {
   id: string
@@ -215,6 +245,7 @@ export interface EscrowRecord {
   chainId: number
   txHash: string | null
   blockNumber: string | null
+  milestoneIndex: number | null
   recordedById: string | null
   confirmedAt: string | null
   createdAt: string
@@ -239,6 +270,7 @@ export interface MigrationPR {
   prUrl: string
   repositoryFullName: string
   prNumber: number
+  milestoneIndex: number
   title: string | null
   notes: string | null
   reviewStatus: PrReviewStatus
@@ -264,19 +296,20 @@ export interface MigrationPR {
 }
 
 export interface MigrationListItem extends MigrationPR {
-  commitment: Pick<Commitment, 'id' | 'title' | 'status' | 'requiredApprovals' | 'deadlineAt'>
+  commitment: Pick<Commitment, 'id' | 'title' | 'status' | 'requiredApprovals' | 'deadlineAt'> & { milestones: MilestoneSummary[] }
   _count: { approvals: number }
 }
 
 export interface MigrationDetail extends MigrationPR {
   approvals: Approval[]
-  commitment: Pick<Commitment, 'id' | 'title' | 'status' | 'requiredApprovals'>
+  commitment: Pick<Commitment, 'id' | 'title' | 'status' | 'requiredApprovals'> & { milestones: MilestoneSummary[] }
 }
 
 export interface Execution {
   id: string
   commitmentId: string
   migrationPrId: string | null
+  milestoneIndex: number
   status: ExecutionStatus
   amount: string
   tokenSymbol: string
@@ -293,12 +326,12 @@ export interface Execution {
 }
 
 export interface ExecutionListItem extends Execution {
-  commitment: Pick<Commitment, 'id' | 'title' | 'status' | 'upstreamProjectId' | 'downstreamProjectId' | 'sponsorProjectId'>
-  migrationPr: Pick<MigrationPR, 'id' | 'prUrl' | 'reviewStatus'> | null
+  commitment: Pick<Commitment, 'id' | 'title' | 'status' | 'upstreamProjectId' | 'downstreamProjectId' | 'sponsorProjectId'> & { milestones: MilestoneSummary[] }
+  migrationPr: Pick<MigrationPR, 'id' | 'prUrl' | 'reviewStatus' | 'milestoneIndex'> | null
 }
 
 export interface ExecutionDetail extends Execution {
-  commitment: Commitment
+  commitment: Commitment & { milestones: MilestoneSummary[] }
   migrationPr: (MigrationPR & { approvals: Approval[] }) | null
   reactionEvents: { id: string; type: EventType; status: EventStatus; projectId: string; impactSummary: ImpactSummary | null }[]
 }
@@ -309,10 +342,11 @@ export interface CommitmentDetail extends CommitmentListItem {
   escrowRecords: EscrowRecord[]
   migrations: (MigrationPR & { approvals: Approval[] })[]
   executions: Execution[]
+  milestones: MilestoneWithAccounting[]
 }
 
 export interface ConditionCheck {
-  condition: 'status' | 'upstream' | 'eventType' | 'minSeverity' | 'majorVersionBump' | 'fullFunding'
+  condition: 'status' | 'upstream' | 'eventType' | 'minSeverity' | 'majorVersionBump' | 'fullFunding' | 'parentMilestone'
   passed: boolean
   detail: string
 }
@@ -361,6 +395,26 @@ export interface FundingSummary {
   pendingAmount: string
   fundingGap: string
   fundingStatus: FundingStatus
+  balances: EscrowBalances
+}
+
+/**
+ * Escrow balances from confirmed on-chain records only.
+ * deposited = released + refunded + held.
+ */
+export interface EscrowBalances {
+  deposited: string
+  released: string
+  refunded: string
+  held: string
+  /** Held and reserved for milestones still pending or open. */
+  locked: string
+  /** Held but no longer reserved: refundable by the sponsor. */
+  unlocked: string
+  /** Deposits reported by a wallet, not yet confirmed on-chain. */
+  pending: string
+  invariantHolds: boolean
+  milestones: Pick<MilestoneWithAccounting, 'index' | 'title' | 'amount' | 'status' | 'deadlineAt' | 'releasedAmount' | 'refundedAmount' | 'remainingAmount'>[]
 }
 
 export interface CommitmentValidation {
@@ -465,7 +519,19 @@ export interface Overview {
   events: { byStatus: Partial<Record<EventStatus, number>> }
   executions: { byStatus: Partial<Record<ExecutionStatus, number>> }
   migrations: { byReviewStatus: Partial<Record<PrReviewStatus, number>> }
-  escrow: { tokenSymbol: string; commitments: number; committed: string; confirmedFunded: string }[]
+  escrow: {
+    tokenSymbol: string
+    commitments: number
+    committed: string
+    confirmedFunded: string
+    /** Confirmed on-chain movements, from escrow records. */
+    released: string
+    refunded: string
+    /** Held for milestones still pending or open. */
+    locked: string
+    /** Deposits awaiting on-chain confirmation. */
+    pending: string
+  }[]
   notifications: { unread: number }
 }
 
@@ -552,7 +618,8 @@ export interface ProcessedLog {
 
 export interface ChainTransaction {
   id: string
-  kind: 'TRIGGER' | 'TRIGGER_BY_PARENT' | 'RELEASE' | 'FAUCET'
+  kind: 'TRIGGER' | 'TRIGGER_BY_PARENT' | 'RELEASE' | 'FAUCET' | 'EXPIRE_MILESTONE'
+  milestoneIndex: number | null
   status: 'PENDING' | 'SUBMITTED' | 'CONFIRMED' | 'FAILED'
   txHash: string | null
   blockNumber: string | null
@@ -571,6 +638,7 @@ export interface OnchainActivity {
     approvers: string[]
     amount: string | null
     parentId: string | null
+    parentMilestone: number | null
     registeredTxHash: string | null
     settlementExpiresAt: string | null
   }
@@ -600,8 +668,18 @@ export interface RegistrationPlan {
   escrow: string
   owner: string
   token: { address: string; decimals: number; symbol: string } | null
-  parentCandidates: { id: string; title: string; onchainId: string; onchainStatus: OnchainStatus | null }[]
+  parentCandidates: {
+    id: string
+    title: string
+    onchainId: string
+    onchainStatus: OnchainStatus | null
+    milestones: Pick<Milestone, 'index' | 'title' | 'amount' | 'status'>[]
+  }[]
   params: RegisterParams | null
+  /** register (one milestone, no parent milestone) or registerWithMilestones. */
+  function: 'register' | 'registerWithMilestones'
+  milestones: { title: string; amount: string; settlementWindow: string; requiredApprovals: number }[] | null
+  parentMilestone: number
 }
 
 export interface ReleaseTypedData {
@@ -610,6 +688,7 @@ export interface ReleaseTypedData {
   primaryType: 'ReleaseApproval'
   message: {
     commitmentId: string
+    milestoneIndex: string
     migrationRef: string
     recipient: string
     token: string
@@ -633,7 +712,7 @@ export interface ReleasePackage {
   call: {
     contract: string
     function: 'release'
-    args: { commitmentId: string; migrationRef: string; deadline: string; signers: string[]; signatures: string[] }
+    args: { commitmentId: string; milestoneIndex: string; migrationRef: string; deadline: string; signers: string[]; signatures: string[] }
   } | null
 }
 

@@ -136,7 +136,7 @@ async function deploy() {
 
 // ─── GitHub stand-in ────────────────────────────────────────────────────────
 function startGithub() {
-  const releases = new Set(['v1.9.3', 'v2.0.0'])
+  const releases = new Set(['v1.9.3', 'v2.0.0', 'v3.0.0'])
   const server = http.createServer((req, res) => {
     const send = (status, body) => {
       res.writeHead(status, { 'content-type': 'application/json' })
@@ -151,13 +151,14 @@ function startGithub() {
     const tag = /^\/releases\/tags\/(.+)$/.exec(rest)?.[1]
     if (tag && repo === core && releases.has(decodeURIComponent(tag)))
       return send(200, { tag_name: decodeURIComponent(tag), draft: false, prerelease: false, published_at: '2026-12-01T00:00:00Z', html_url: `${html}/releases/tag/${tag}` })
-    if (rest === '/pulls/42' && repo === app)
+    const pr = /^\/pulls\/(42|43)$/.exec(rest)?.[1]
+    if (pr && repo === app)
       return send(200, {
-        title: 'Migrate to Core 2.0',
+        title: pr === '42' ? 'Migrate to Core 2.0' : 'Port the API to Core 3.0',
         state: 'open',
         merged: false,
         merged_at: null,
-        html_url: `${html}/pull/42`,
+        html_url: `${html}/pull/${pr}`,
         head: { sha: 'abc123' },
         base: { ref: 'main' },
         user: { login: 'bob' },
@@ -165,7 +166,7 @@ function startGithub() {
         deletions: 80,
         changed_files: 9,
       })
-    if (rest.startsWith('/pulls/42/reviews')) return send(200, [])
+    if (/^\/pulls\/(42|43)\/reviews/.test(rest)) return send(200, [])
     return send(404, { message: 'Not Found' })
   })
   return new Promise((resolve) => server.listen(GITHUB_PORT, '127.0.0.1', () => resolve(server)))
@@ -558,6 +559,214 @@ try {
     await chainCard(p).getByText('Executed', { exact: true }).first().waitFor({ timeout: 30_000 })
     await shot(p, '12-executed')
     log(`  wallet transactions: ${sent.length}`)
+  })(page)
+
+  // ── Two-milestone escrow (v2) ──
+  let msUrl = ''
+  let msId = ''
+  const TUSD = (n) => BigInt(n) * 10n ** 6n
+
+  await step('13. create a two-milestone commitment in Commitment Studio', async (p) => {
+    // More test tokens for the second escrow (the faucet wallet owns the token).
+    await (await d.token.connect(admin).getFunction('mint')(wallets.alice.address, TUSD(1000))).wait()
+    await p.goto(`${BASE_URL}/commitments/new`)
+    await p.getByLabel(/^Name/).fill('Fund the Core 3.0 migration in milestones')
+    await p.getByLabel(/^Sponsor project/).selectOption({ label: 'Core Library' })
+    await p.getByLabel(/^Upstream project/).selectOption({ label: 'Core Library' })
+    await p.getByLabel(/^Downstream project/).selectOption({ label: 'Payments App' })
+    await p.getByRole('radio', { name: /Breaking change/ }).click()
+    await p.getByLabel(/^Minimum severity/).selectOption('HIGH')
+    await p.getByRole('textbox', { name: 'Token', exact: true }).fill('TUSD')
+    await p.getByRole('button', { name: 'Use the Hardhat (local) test token' }).click()
+    await p.getByLabel('Pay in milestones').check()
+    const plan = p.getByTestId('milestone-plan')
+    const row = (i) => plan.locator('ol > li').nth(i)
+    const fill = async (i, title, amount, days, approvals) => {
+      await row(i).getByRole('textbox', { name: `Milestone ${i + 1}`, exact: true }).fill(title)
+      await row(i).getByLabel('Allocation').fill(amount)
+      await row(i).getByLabel('Days').fill(days)
+      await row(i).getByLabel('Approvals').fill(approvals)
+    }
+    await fill(0, 'Port the API', '600', '30', '1')
+    await fill(1, 'Update the docs', '400', '10', '1')
+    // The commitment terms are derived from the plan.
+    if ((await p.getByLabel(/^Reward amount/).inputValue()) !== '1000') throw new Error('total not derived')
+    if ((await p.getByLabel(/^Deadline/).inputValue()) !== '30') throw new Error('deadline not derived')
+    await expectText(p, 'The server accepts these terms.')
+    await shot(p, '13-milestone-plan')
+    await p.getByRole('button', { name: 'Create draft' }).click()
+    await p.getByRole('heading', { name: 'Fund the Core 3.0 migration in milestones' }).waitFor()
+    msUrl = p.url()
+    msId = msUrl.split('/').pop()
+    await p.getByTestId('milestones').getByText('Milestones (2)').waitFor()
+  })(page)
+
+  await step('14. register with milestones, activate and fund in two partial deposits', async (p) => {
+    const card = chainCard(p)
+    await card.getByRole('button', { name: 'Register on-chain' }).click()
+    await card.getByTestId('registration-milestones').getByText('Port the API').waitFor()
+    await card.getByRole('button', { name: 'Sign registration' }).click()
+    await card.getByText(/On-chain #\d+/).waitFor({ timeout: 60_000 })
+    const onchainId = BigInt((await card.getByText(/On-chain #\d+/).textContent()).match(/\d+/)[0])
+    const ms = await d.registry.getFunction('milestonesOf')(onchainId)
+    if (ms.length !== 2 || ms[0].amount !== TUSD(600) || ms[1].amount !== TUSD(400)) throw new Error('milestones not registered as planned')
+    await card.getByRole('button', { name: 'Activate on-chain' }).click()
+    await card.getByText('Active', { exact: true }).first().waitFor({ timeout: 60_000 })
+    // Partial deposit: 700 of 1000.
+    await card.getByLabel(/Deposit amount/).fill('700')
+    await card.getByRole('button', { name: '1. Approve TUSD' }).click()
+    await card.getByText(/Token approval: included in block/).waitFor({ timeout: 30_000 })
+    await card.getByRole('button', { name: '2. Deposit' }).click({ timeout: 30_000 })
+    await card.getByText(/Deposit: included in block/).waitFor({ timeout: 30_000 })
+    await card.getByText('Submitted', { exact: true }).first().waitFor()
+    await p.getByText('Partially funded').first().waitFor({ timeout: 60_000 })
+    await card.getByText('700 / 1000 TUSD').waitFor({ timeout: 30_000 })
+    // The remainder is prefilled once the first deposit is held.
+    await p.reload()
+    await chainCard(p).getByLabel(/Deposit amount/).waitFor()
+    if ((await chainCard(p).getByLabel(/Deposit amount/).inputValue()) !== '300') throw new Error('remaining 300 not prefilled')
+    await chainCard(p).getByRole('button', { name: '1. Approve TUSD' }).click()
+    await chainCard(p).getByText(/Token approval: included in block/).waitFor({ timeout: 30_000 })
+    await chainCard(p).getByRole('button', { name: '2. Deposit' }).click({ timeout: 30_000 })
+    await p.getByText('Funded · confirmed').first().waitFor({ timeout: 60_000 })
+    await shot(p, '14-funded-in-two-deposits')
+  })(page)
+
+  await step('15. trigger opens both milestones with their own deadlines', async (p) => {
+    const res = await api(p, 'POST', '/events', {
+      projectId: coreId,
+      type: 'BREAKING_CHANGE',
+      severity: 'CRITICAL',
+      title: 'Core 3.0 replaces the transport layer',
+      version: '3.0.0',
+      previousVersion: '2.0.0',
+      source: 'GITHUB',
+      sourceUrl: `https://github.com/nexora-demo/${core}/releases/tag/v3.0.0`,
+      process: true,
+    })
+    if (res.status !== 201) throw new Error(`event registration ${res.status} ${JSON.stringify(res.body)}`)
+    await p.goto(`${BASE_URL}/events/${res.body.id}`)
+    const verify = p.getByRole('button', { name: 'Verify now' })
+    await expectText(p, 'Processed')
+    if (await verify.isVisible().catch(() => false)) await verify.click()
+    await p.goto(msUrl)
+    await chainCard(p).getByText('Triggered', { exact: true }).first().waitFor({ timeout: 60_000 })
+    const detail = await api(p, 'GET', `/commitments/${msId}`)
+    const [m0, m1] = detail.body.milestones
+    if (m0.status !== 'OPEN' || m1.status !== 'OPEN' || !m0.deadlineAt || !m1.deadlineAt || !(new Date(m1.deadlineAt) < new Date(m0.deadlineAt)))
+      throw new Error(`milestones after trigger ${JSON.stringify(detail.body.milestones)}`)
+    await p.reload()
+    await p.getByTestId('milestone-1').getByText('Open', { exact: true }).waitFor()
+  })(page)
+
+  await step('16. submit and approve milestone 1, release it on-chain as a partial payment', async (p) => {
+    await switchAccount(p, 'bob')
+    await signIn(p)
+    await p.goto(msUrl)
+    await p.getByRole('button', { name: 'Submit migration PR' }).click()
+    const dialog = p.getByRole('dialog')
+    await dialog.getByLabel(/^Milestone/).selectOption('0')
+    await dialog.getByLabel(/Pull request URL/).fill(`https://github.com/nexora-demo/${app}/pull/43`)
+    await dialog.getByRole('button', { name: 'Submit for review' }).click()
+    await expectText(p, 'Pull request evidence')
+    await p.getByText('Milestone 1: Port the API', { exact: true }).first().waitFor()
+    const prUrl = p.url()
+
+    await switchAccount(p, 'alice')
+    await signIn(p)
+    await p.goto(prUrl)
+    await expectText(p, '0 / 1 approvals')
+    await p.getByRole('button', { name: 'Sign and approve' }).click()
+    await p.getByText('Approved', { exact: true }).first().waitFor()
+
+    await p.goto(`${BASE_URL}/executions`)
+    await p.getByText('Milestone 1: Port the API').first().click()
+    await expectText(p, '1 of 2: Port the API')
+    const before = await d.token.getFunction('balanceOf')(payout)
+    await p.getByRole('button', { name: 'Submit release transaction' }).click()
+    await p.getByText(/Release: included in block/).waitFor({ timeout: 30_000 })
+    const executionId = p.url().split('/').pop()
+    const deadline = Date.now() + 90_000
+    for (;;) {
+      const x = await api(p, 'GET', `/executions/${executionId}`)
+      if (x.body?.status === 'CONFIRMED') break
+      if (x.body?.status === 'FAILED') throw new Error(`execution failed: ${x.body.failureReason}`)
+      if (Date.now() > deadline) throw new Error(`execution still ${x.body?.status}`)
+      await new Promise((r) => setTimeout(r, 1000))
+    }
+    const paid = (await d.token.getFunction('balanceOf')(payout)) - before
+    if (paid !== TUSD(600)) throw new Error(`recipient received ${paid}, expected 600 TUSD`)
+    await p.goto(msUrl)
+    await p.getByTestId('milestone-0').getByText('Released', { exact: true }).waitFor({ timeout: 30_000 })
+    await p.getByTestId('milestone-1').getByText('Open', { exact: true }).waitFor()
+    // The commitment returns to Triggered while milestone 2 is open.
+    await chainCard(p).getByText('Triggered', { exact: true }).first().waitFor()
+    await shot(p, '16-milestone-1-released')
+  })(page)
+
+  await step('17. milestone 2 expires on-chain and its allocation is refunded once', async (p) => {
+    const onchainId = BigInt((await chainCard(p).getByText(/On-chain #\d+/).textContent()).match(/\d+/)[0])
+    // Move chain time past milestone 2's 10-day window; anyone may expire it.
+    await provider.send('evm_increaseTime', [11 * 86_400])
+    await provider.send('evm_mine', [])
+    await (await d.registry.connect(key(6)).getFunction('expireMilestone')(onchainId, 1n)).wait()
+    await p.reload()
+    await p.getByTestId('milestone-1').getByText('Expired', { exact: true }).waitFor({ timeout: 60_000 })
+    // Executed: every milestone is settled (one released, one expired).
+    await chainCard(p).getByText('Executed', { exact: true }).first().waitFor({ timeout: 60_000 })
+    const before = await d.token.getFunction('balanceOf')(wallets.alice.address)
+    await chainCard(p).getByRole('button', { name: 'Refund 400 TUSD' }).click()
+    await chainCard(p).getByText(/Refund: included in block/).waitFor({ timeout: 30_000 })
+    const back = (await d.token.getFunction('balanceOf')(wallets.alice.address)) - before
+    if (back !== TUSD(400)) throw new Error(`sponsor got back ${back}, expected 400 TUSD`)
+    await p.getByTestId('escrow-balances').getByText('400').first().waitFor({ timeout: 60_000 })
+    for (;;) {
+      const f = await api(p, 'GET', `/commitments/${msId}/funding`)
+      if (f.body.balances.refunded === '400') break
+      await new Promise((r) => setTimeout(r, 1000))
+    }
+    await p.reload()
+    await p.getByTestId('milestones').waitFor()
+    if (await chainCard(p).getByRole('button', { name: /^Refund/ }).isVisible().catch(() => false)) throw new Error('refund still offered after refunding')
+    // A second refund reverts on-chain.
+    const again = await d.escrow
+      .connect(wallets.alice)
+      .getFunction('refund')
+      .staticCall(onchainId)
+      .then(
+        () => 'ok',
+        (e) => {
+          const data = e.data ?? e.info?.error?.data
+          const parsed = data && (d.escrow.interface.parseError(data) ?? d.registry.interface.parseError(data))
+          return parsed?.name ?? `${e.shortMessage ?? e.message} ${data ?? ''}`
+        },
+      )
+    if (!/NothingToRefund/.test(again)) throw new Error(`second refund: ${again}`)
+    await shot(p, '17-expired-and-refunded')
+  })(page)
+
+  await step('18. accounting matches the contract and the dashboard; no duplicates', async (p) => {
+    const f = (await api(p, 'GET', `/commitments/${msId}/funding`)).body.balances
+    const want = { deposited: '1000', released: '600', refunded: '400', held: '0', locked: '0', pending: '0', invariantHolds: true }
+    for (const [k, v] of Object.entries(want)) if (f[k] !== v) throw new Error(`balances.${k} = ${f[k]}, expected ${v}`)
+    const onchainId = BigInt((await chainCard(p).getByText(/On-chain #\d+/).textContent()).match(/\d+/)[0])
+    const a = await d.escrow.getFunction('accountOf')(onchainId)
+    if (a.deposited !== TUSD(1000) || a.released !== TUSD(600) || a.refunded !== TUSD(400)) throw new Error('contract account differs')
+    const records = (await api(p, 'GET', `/escrow?commitmentId=${msId}&take=50`)).body
+    const items = records.items ?? records
+    const kinds = items.map((r) => `${r.type}:${r.status}:${r.milestoneIndex ?? '-'}:${r.amount}`).sort()
+    const expected = ['DEPOSIT:CONFIRMED:-:300', 'DEPOSIT:CONFIRMED:-:700', 'REFUND:CONFIRMED:1:400', 'RELEASE:CONFIRMED:0:600']
+    if (JSON.stringify(kinds) !== JSON.stringify(expected)) throw new Error(`records ${JSON.stringify(kinds)}`)
+    if (items.some((r) => !r.txHash)) throw new Error('a record has no transaction hash')
+    const status = await api(p, 'GET', '/chain/status')
+    if ((status.body.processedLogs.REJECTED ?? 0) !== 0) throw new Error(`rejected logs: ${JSON.stringify(status.body.recentRejections)}`)
+    await p.goto(`${BASE_URL}/`)
+    const tile = p.getByTestId('escrow-balances-TUSD')
+    await tile.waitFor()
+    await shot(p, '18-dashboard-balances')
+    await p.goto(`${BASE_URL}/executions`)
+    await p.getByText('Milestone 1: Port the API').first().waitFor()
+    await shot(p, '18-execution-explorer')
   })(page)
 
   if (consoleErrors.length) log(`Browser console errors:\n  ${consoleErrors.join('\n  ')}`)

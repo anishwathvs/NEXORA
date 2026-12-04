@@ -17,6 +17,7 @@ export interface SendRequest {
     executionId?: string;
     eventId?: string;
     requestedById?: string;
+    milestoneIndex?: number;
   };
   /** Record the PENDING row inside the caller's transaction (faucet cooldown). */
   reserve?: (db: Db) => Promise<void>;
@@ -30,8 +31,8 @@ export type SendResult =
  * Sends the backend's own transactions. Each one is simulated first
  * (staticCall), recorded as a ChainTransaction before broadcast, and tracked
  * to a final receipt by the relayer. The partial unique index on
- * ChainTransaction(commitmentId, kind) makes a second live trigger or release
- * for the same commitment impossible, even across processes.
+ * ChainTransaction(commitmentId, kind, milestoneIndex) makes a second live
+ * trigger, or release of the same milestone, impossible, even across processes.
  */
 @Injectable()
 export class ChainTxSenderService {

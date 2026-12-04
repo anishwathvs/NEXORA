@@ -1,3 +1,4 @@
+import { submissionTerms } from '../commitments/milestonePlan'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
@@ -29,7 +30,7 @@ import type { ApprovalDecision, CommitmentDetail, MigrationDetail } from '../../
 import { useAuth } from '../../lib/auth/context'
 import { useWallet } from '../../lib/chain/context'
 import { describeTxError, signReleaseApproval } from '../../lib/chain/signer'
-import { displayUser, formatDateTime, humanize, shortHash } from '../../lib/format'
+import { displayUser, formatAmount, formatDateTime, humanize, shortHash } from '../../lib/format'
 import { useDocumentTitle } from '../../lib/hooks'
 
 const DECISION_TONE = { APPROVE: 'success', REQUEST_CHANGES: 'warning', REJECT: 'danger' } as const
@@ -79,8 +80,13 @@ function MigrationView({ m }: { m: MigrationDetail }) {
       <div className="mb-6 flex flex-wrap gap-2">
         <ReviewStatusBadge value={m.reviewStatus} />
         <Badge tone="outline">
-          {approvals} / {m.commitment.requiredApprovals} approvals
+          {approvals} / {submissionTerms(m.commitment.milestones, m.milestoneIndex, m.commitment).requiredApprovals} approvals
         </Badge>
+        {submissionTerms(m.commitment.milestones, m.milestoneIndex, m.commitment).label ? (
+          <Badge tone="navy">
+            {submissionTerms(m.commitment.milestones, m.milestoneIndex, m.commitment).label}
+          </Badge>
+        ) : null}
         <CommitmentStatusBadge value={m.commitment.status} />
       </div>
       <MutationError error={refresh.error} />
@@ -171,7 +177,15 @@ function MigrationView({ m }: { m: MigrationDetail }) {
                     { label: 'Title', value: <Link className="text-primary-700 hover:underline" to={`/commitments/${c.id}`}>{c.title}</Link> },
                     { label: 'Downstream (contributor)', value: c.downstreamProject.name },
                     { label: 'Reviewers from', value: `${c.upstreamProject.name} or ${c.sponsorProject.name}` },
-                    { label: 'Deadline', value: formatDateTime(c.deadlineAt) },
+                    ...(c.milestones.length > 1
+                      ? [
+                          {
+                            label: `Milestone ${m.milestoneIndex + 1} of ${c.milestones.length}`,
+                            value: `${c.milestones.find((ms) => ms.index === m.milestoneIndex)?.title ?? '—'} · ${formatAmount(c.milestones.find((ms) => ms.index === m.milestoneIndex)?.amount ?? '0', c.tokenSymbol)}`,
+                          },
+                        ]
+                      : []),
+                    { label: 'Deadline', value: formatDateTime(c.milestones.find((ms) => ms.index === m.milestoneIndex)?.deadlineAt ?? c.deadlineAt) },
                   ]}
                 />
               ) : (

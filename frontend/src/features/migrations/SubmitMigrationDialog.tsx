@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { MutationError } from '../../components/MutationError'
-import { Alert, Button, Dialog, Field, Input, Textarea } from '../../components/ui'
+import { Alert, Button, Dialog, Field, Input, Select, Textarea } from '../../components/ui'
 import { migrationsApi } from '../../lib/api/migrations'
 import { queryKeys } from '../../lib/api/queryKeys'
 import type { CommitmentListItem } from '../../lib/api/types'
@@ -18,9 +18,18 @@ export function SubmitMigrationDialog({ commitment, open, onClose }: { commitmen
   const [notes, setNotes] = useState('')
   const [localError, setLocalError] = useState<string | null>(null)
   const repo = commitment.downstreamProject.githubFullName
+  // Only an open milestone can take a submission; the first open one is the default.
+  const open_ = (commitment.milestones ?? []).filter((m) => m.status === 'OPEN')
+  const [milestoneIndex, setMilestoneIndex] = useState<number | undefined>(open_[0]?.index)
+  const multi = (commitment.milestones ?? []).length > 1
 
   const submit = useMutation({
-    mutationFn: () => migrationsApi.submit(commitment.id, { prUrl: prUrl.trim(), title: title.trim() || undefined, notes: notes.trim() || undefined }),
+    mutationFn: () => migrationsApi.submit(commitment.id, {
+        prUrl: prUrl.trim(),
+        title: title.trim() || undefined,
+        notes: notes.trim() || undefined,
+        milestoneIndex: multi ? milestoneIndex : undefined,
+      }),
     onSuccess: async (m) => {
       await Promise.all([
         qc.invalidateQueries({ queryKey: queryKeys.migrations.all }),
@@ -48,6 +57,23 @@ export function SubmitMigrationDialog({ commitment, open, onClose }: { commitmen
         <Field label="Pull request URL" required error={localError}>
           {(p) => <Input {...p} value={prUrl} onChange={(e) => setPrUrl(e.target.value)} placeholder={`https://github.com/${repo}/pull/123`} autoFocus />}
         </Field>
+        {multi ? (
+          open_.length > 0 ? (
+            <Field label="Milestone" required hint="The submission is reviewed and paid against this milestone only.">
+              {(p) => (
+                <Select {...p} value={String(milestoneIndex)} onChange={(e) => setMilestoneIndex(Number(e.target.value))}>
+                  {open_.map((m) => (
+                    <option key={m.index} value={m.index}>
+                      Milestone {m.index + 1}: {m.title} · {m.amount} · {m.requiredApprovals} approval(s)
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+          ) : (
+            <Alert tone="warning">No milestone is open for submissions.</Alert>
+          )
+        ) : null}
         <Field label="Title">{(p) => <Input {...p} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} placeholder="Defaults to the PR title from GitHub" />}</Field>
         <Field label="Notes for reviewers">{(p) => <Textarea {...p} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} />}</Field>
         <MutationError error={submit.error} />
@@ -55,7 +81,7 @@ export function SubmitMigrationDialog({ commitment, open, onClose }: { commitmen
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" loading={submit.isPending}>
+          <Button type="submit" loading={submit.isPending} disabled={multi && open_.length === 0}>
             Submit for review
           </Button>
         </div>

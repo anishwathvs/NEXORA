@@ -40,6 +40,11 @@ export function ExecutionsPage() {
       cell: (x) => (
         <div className="max-w-80 min-w-0">
           <p className="truncate font-medium text-ink">{x.commitment.title}</p>
+          {x.commitment.milestones.length > 1 ? (
+            <p className="truncate text-xs text-ink-muted">
+              Milestone {x.milestoneIndex + 1}: {x.commitment.milestones.find((m) => m.index === x.milestoneIndex)?.title ?? '—'}
+            </p>
+          ) : null}
           <div className="mt-0.5">
             <CommitmentStatusBadge value={x.commitment.status} />
           </div>

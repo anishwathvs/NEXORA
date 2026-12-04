@@ -69,6 +69,26 @@ const actionSchema = z
   })
   .strict();
 
+/**
+ * Optional milestone plan. Allocations must add up to the action amount;
+ * conditions.deadlineDays and conditions.requiredApprovals must equal the
+ * longest milestone deadline and the highest milestone threshold. Omitted:
+ * one milestone with the whole amount, deadline and threshold (v1 behaviour).
+ */
+export const milestonesSchema = z
+  .array(
+    z
+      .object({
+        title: z.string().trim().min(1).max(140),
+        amount: amountSchema,
+        deadlineDays: z.number().int().min(1).max(365),
+        requiredApprovals: z.number().int().min(1).max(10),
+      })
+      .strict(),
+  )
+  .min(1)
+  .max(10);
+
 export const createCommitmentSchema = z
   .object({
     title: z.string().trim().min(3).max(140),
@@ -79,6 +99,7 @@ export const createCommitmentSchema = z
     trigger: triggerSchema,
     conditions: conditionsSchema,
     action: actionSchema,
+    milestones: milestonesSchema.optional(),
   })
   .strict();
 export type CreateCommitmentDto = z.infer<typeof createCommitmentSchema>;
@@ -90,6 +111,7 @@ export const updateCommitmentSchema = z
     trigger: triggerSchema.optional(),
     conditions: conditionsUpdateSchema.optional(),
     action: actionSchema.partial().optional(),
+    milestones: milestonesSchema.optional(),
   })
   .strict()
   .refine((v) => Object.keys(v).length > 0, 'provide at least one field');

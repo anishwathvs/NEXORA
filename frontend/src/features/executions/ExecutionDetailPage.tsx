@@ -69,6 +69,9 @@ function ExecutionView({ x }: { x: ExecutionDetail }) {
               <DescriptionList
                 columns={2}
                 items={[
+                  ...(c.milestones.length > 1
+                    ? [{ label: 'Milestone', value: `${x.milestoneIndex + 1} of ${c.milestones.length}: ${c.milestones.find((m) => m.index === x.milestoneIndex)?.title ?? '—'}` }]
+                    : []),
                   { label: 'Amount', value: formatAmount(x.amount, x.tokenSymbol) },
                   { label: 'Recipient', value: x.recipientAddress ? <Mono>{x.recipientAddress}</Mono> : 'Not set' },
                   { label: 'Chain id', value: x.chainId },
@@ -84,7 +87,7 @@ function ExecutionView({ x }: { x: ExecutionDetail }) {
           </Card>
 
           <Card>
-            <CardHeader title="Approvals" description={`${c.requiredApprovals} required`} />
+            <CardHeader title="Approvals" description={`${c.milestones.find((m) => m.index === x.milestoneIndex)?.requiredApprovals ?? c.requiredApprovals} required`} />
             {!x.migrationPr ? (
               <EmptyState icon="review" title="No migration linked" />
             ) : (

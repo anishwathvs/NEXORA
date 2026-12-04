@@ -12,7 +12,10 @@ import { ChainListenerService } from './chain-listener.service.js';
 import { EventVerificationService } from './event-verification.service.js';
 import { FaucetService } from './faucet.service.js';
 import { OnchainCommitmentsService } from './onchain-commitments.service.js';
-import { ReleaseSignaturesService } from './release-signatures.service.js';
+import {
+  RELEASE_DOMAIN_VERSION,
+  ReleaseSignaturesService,
+} from './release-signatures.service.js';
 
 const signatureSchema = z
   .object({
@@ -26,7 +29,11 @@ const signatureSchema = z
   })
   .strict();
 
-const registrationQuery = z.object({ parentCommitmentId: z.uuid().optional() });
+const registrationQuery = z.object({
+  parentCommitmentId: z.uuid().optional(),
+  /** 0: trigger on the parent's full execution; k: on its milestone k. */
+  parentMilestone: z.coerce.number().int().min(0).max(10).default(0),
+});
 
 @Controller('chain')
 export class BlockchainController {
@@ -82,7 +89,7 @@ export class BlockchainController {
       eip712: s.enabled
         ? {
             name: 'NEXORA Escrow',
-            version: '1',
+            version: RELEASE_DOMAIN_VERSION,
             chainId: s.chainId,
             verifyingContract: s.escrowAddress,
           }
@@ -157,7 +164,12 @@ export class BlockchainController {
     @Query({ schema: registrationQuery })
     query: z.infer<typeof registrationQuery>,
   ) {
-    return this.onchain.registrationParams(id, user, query.parentCommitmentId);
+    return this.onchain.registrationParams(
+      id,
+      user,
+      query.parentCommitmentId,
+      query.parentMilestone,
+    );
   }
 
   @Get('commitments/:id/activity')

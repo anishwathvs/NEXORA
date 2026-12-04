@@ -80,10 +80,11 @@ describe('readTokenBalance', () => {
 
 describe('EIP-712 release approval', () => {
   const typed: ReleaseTypedData = {
-    domain: { name: 'NEXORA Escrow', version: '1', chainId: 31337, verifyingContract: '0x' + '2'.repeat(40) },
+    domain: { name: 'NEXORA Escrow', version: '2', chainId: 31337, verifyingContract: '0x' + '2'.repeat(40) },
     types: {
       ReleaseApproval: [
         { name: 'commitmentId', type: 'uint256' },
+        { name: 'milestoneIndex', type: 'uint256' },
         { name: 'migrationRef', type: 'bytes32' },
         { name: 'recipient', type: 'address' },
         { name: 'token', type: 'address' },
@@ -94,6 +95,7 @@ describe('EIP-712 release approval', () => {
     primaryType: 'ReleaseApproval',
     message: {
       commitmentId: '7',
+      milestoneIndex: '1',
       migrationRef: '0x' + 'ab'.repeat(16) + '00'.repeat(16),
       recipient: '0x' + '4'.repeat(40),
       token: '0x' + '3'.repeat(40),

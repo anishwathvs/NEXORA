@@ -28,8 +28,8 @@ const normalizeVersion = (v: string) => v.trim().replace(/^v(?=\d)/i, '');
  * the event's own project repository.
  *
  * - MANUAL events are never verified (the sponsor can trigger from their wallet).
- * - CHAIN_REACTION events are verified when their source execution was settled
- *   on-chain (FundsReleased observed by the listener).
+ * - CHAIN_REACTION events are verified when their source execution's milestone
+ *   payment was settled on-chain (FundsReleased recorded by the listener).
  * - Transient failures (network, rate limits) leave the event UNVERIFIED and
  *   are retried; definitive mismatches mark it FAILED.
  */
@@ -114,7 +114,7 @@ export class EventVerificationService {
     const execution = await this.prisma.client.execution.findUnique({
       where: { id: event.sourceExecutionId },
       include: {
-        commitment: { select: { onchainChainId: true, onchainStatus: true } },
+        commitment: { select: { onchainChainId: true } },
       },
     });
     if (!execution)
@@ -124,10 +124,22 @@ export class EventVerificationService {
         status: 'FAILED',
         detail: 'Source execution was not settled on this chain',
       };
-    if (
-      execution.status === 'CONFIRMED' &&
-      execution.commitment.onchainStatus === 'EXECUTED'
-    )
+    // Evidence: the listener recorded this execution's milestone payment
+    // from a final FundsReleased log of the same transaction.
+    const release =
+      execution.status === 'CONFIRMED' && execution.txHash
+        ? await this.prisma.client.escrowRecord.findFirst({
+            where: {
+              commitmentId: execution.commitmentId,
+              type: 'RELEASE',
+              status: 'CONFIRMED',
+              txHash: execution.txHash,
+              milestoneIndex: execution.milestoneIndex,
+              logIndex: { not: null },
+            },
+          })
+        : null;
+    if (release)
       return {
         status: 'VERIFIED',
         detail: `Source execution settled on-chain in ${execution.txHash}`,

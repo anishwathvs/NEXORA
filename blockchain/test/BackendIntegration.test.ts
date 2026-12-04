@@ -32,6 +32,7 @@ describe('Backend listener contract (event stream)', function () {
       'CommitmentRegistered',
       'CommitmentProjectsLinked',
       'CommitmentApprovalRulesSet',
+      'CommitmentMilestonesSet',
     ]);
     const id = await registry.commitmentIdOf(sponsor.address, ids.commitment);
     expect(id).to.equal(1n);
@@ -49,8 +50,8 @@ describe('Backend listener contract (event stream)', function () {
     // 5. Settlement → ExecutionsService.markSubmitted / markConfirmed.
     const signed = await approvals(id);
     expect(
-      await decode(escrow.connect(relayer).release(id, ids.migration, signed.deadline, signed.signers, signed.signatures)),
-    ).to.deep.equal(['CommitmentExecuted', 'FundsReleased']);
+      await decode(escrow.connect(relayer).release(id, 0n, ids.migration, signed.deadline, signed.signers, signed.signatures)),
+    ).to.deep.equal(['MilestoneReleased', 'CommitmentExecuted', 'FundsReleased']);
     expect(await token.balanceOf(escrow.target)).to.equal(0n);
 
     // 6. Chain reaction: a child registered against the executed parent can be

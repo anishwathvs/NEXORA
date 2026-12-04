@@ -10,6 +10,8 @@ const submitSchema = z
     prUrl: z.string().trim().max(300),
     title: z.string().trim().min(1).max(300).optional(),
     notes: z.string().trim().max(2000).optional(),
+    /** The milestone this PR completes; default: the first open milestone. */
+    milestoneIndex: z.number().int().min(0).max(9).optional(),
   })
   .strict();
 

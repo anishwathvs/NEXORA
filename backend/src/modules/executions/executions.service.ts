@@ -11,6 +11,7 @@ import type { EnvironmentVariables } from '../../config/env.validation.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { ChainReactionService } from '../chain-reaction/chain-reaction.service.js';
 import { CommitmentsService } from '../commitments/commitments.service.js';
+import { settledOutcome } from '../commitments/milestone-rules.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { ProjectAccessService } from '../projects/project-access.service.js';
 
@@ -43,6 +44,7 @@ export class ExecutionsService {
     commitment: Commitment,
     migrationPrId: string,
     actorId: string,
+    milestone: { index: number; amount: Prisma.Decimal },
   ) {
     const downstream = await db.project.findUniqueOrThrow({
       where: { id: commitment.downstreamProjectId },
@@ -51,8 +53,9 @@ export class ExecutionsService {
       data: {
         commitmentId: commitment.id,
         migrationPrId,
+        milestoneIndex: milestone.index,
         status: 'PENDING',
-        amount: commitment.amount,
+        amount: milestone.amount,
         tokenSymbol: commitment.tokenSymbol,
         recipientAddress:
           commitment.recipientAddress ?? downstream.payoutAddress,
@@ -65,7 +68,11 @@ export class ExecutionsService {
       action: 'execution.created',
       entityType: 'Execution',
       entityId: execution.id,
-      metadata: { commitmentId: commitment.id, status: 'PENDING' },
+      metadata: {
+        commitmentId: commitment.id,
+        milestoneIndex: milestone.index,
+        status: 'PENDING',
+      },
     });
     return execution;
   }
@@ -108,10 +115,26 @@ export class ExecutionsService {
               upstreamProjectId: true,
               downstreamProjectId: true,
               sponsorProjectId: true,
+              milestones: {
+                orderBy: { index: 'asc' },
+                select: {
+                  index: true,
+                  title: true,
+                  amount: true,
+                  requiredApprovals: true,
+                  status: true,
+                  deadlineAt: true,
+                },
+              },
             },
           },
           migrationPr: {
-            select: { id: true, prUrl: true, reviewStatus: true },
+            select: {
+              id: true,
+              prUrl: true,
+              reviewStatus: true,
+              milestoneIndex: true,
+            },
           },
         },
       }),
@@ -124,7 +147,21 @@ export class ExecutionsService {
     const execution = await this.prisma.client.execution.findUnique({
       where: { id },
       include: {
-        commitment: true,
+        commitment: {
+          include: {
+            milestones: {
+              orderBy: { index: 'asc' },
+              select: {
+                index: true,
+                title: true,
+                amount: true,
+                requiredApprovals: true,
+                status: true,
+                deadlineAt: true,
+              },
+            },
+          },
+        },
         migrationPr: {
           include: {
             approvals: {
@@ -205,17 +242,43 @@ export class ExecutionsService {
         ...(confirmation.txHash ? { txHash: confirmation.txHash } : {}),
         confirmedAt: new Date(),
       });
+      // The confirmed payment settles its milestone (the listener may have
+      // marked it already from MilestoneReleased in the same receipt); the
+      // commitment is executed once no milestone is open.
+      await tx.milestone.updateMany({
+        where: {
+          commitmentId: confirmed.commitmentId,
+          index: confirmed.milestoneIndex,
+          status: { in: ['PENDING', 'OPEN'] },
+        },
+        data: { status: 'RELEASED', releasedAt: new Date() },
+      });
+      const milestones = await tx.milestone.findMany({
+        where: { commitmentId: confirmed.commitmentId },
+        select: { status: true },
+      });
+      const outcome = settledOutcome(milestones.map((m) => m.status));
       await this.commitments.transition(
         tx,
         confirmed.commitmentId,
         ['EXECUTING'],
-        'EXECUTED',
-        {
-          actorId: null,
-          action: 'commitment.executed',
-          data: { executedAt: new Date() },
-          metadata: { executionId: id, txHash: confirmed.txHash },
-        },
+        outcome === 'OPEN' ? 'TRIGGERED' : 'EXECUTED',
+        outcome === 'OPEN'
+          ? {
+              actorId: null,
+              action: 'commitment.milestone_executed',
+              metadata: {
+                executionId: id,
+                milestoneIndex: confirmed.milestoneIndex,
+                txHash: confirmed.txHash,
+              },
+            }
+          : {
+              actorId: null,
+              action: 'commitment.executed',
+              data: { executedAt: new Date() },
+              metadata: { executionId: id, txHash: confirmed.txHash },
+            },
       );
       await this.audit.record(tx, {
         actorId: null,

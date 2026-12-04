@@ -169,7 +169,22 @@ function EscrowCard({ overview }: { overview: Overview }) {
                       <span className="font-medium text-ink">{formatAmount(e.confirmedFunded)}</span> / {formatAmount(e.committed)}
                     </span>
                   </div>
-                  <Meter className="mt-2" tone="teal" value={funded} max={committed} label={`${e.tokenSymbol} confirmed funding`} />
+                  {committed > 0 ? <Meter className="mt-2" tone="teal" value={funded} max={committed} label={`${e.tokenSymbol} confirmed funding`} /> : null}
+                  <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-4" data-testid={`escrow-balances-${e.tokenSymbol}`}>
+                    {(
+                      [
+                        ['Released', e.released],
+                        ['Locked', e.locked],
+                        ['Refunded', e.refunded],
+                        ['Pending', e.pending],
+                      ] as const
+                    ).map(([label, value]) => (
+                      <div key={label} className="flex justify-between gap-2 sm:block">
+                        <dt className="text-ink-muted">{label}</dt>
+                        <dd className="font-medium text-ink tabular">{formatAmount(value)}</dd>
+                      </div>
+                    ))}
+                  </dl>
                   <p className="mt-1.5 text-xs text-ink-muted">{e.commitments} open commitment(s)</p>
                 </li>
               )
@@ -177,7 +192,8 @@ function EscrowCard({ overview }: { overview: Overview }) {
           </ul>
         )}
         <p className="mt-5 border-t border-line pt-3 text-xs text-ink-muted">
-          Only deposits confirmed on-chain count as funded. Recorded deposits awaiting confirmation are excluded.
+          Funded, released and refunded amounts come from confirmed on-chain transactions only. Locked is held for milestones still pending or open; pending deposits await
+          on-chain confirmation and are not counted as funded.
         </p>
       </CardBody>
     </Card>

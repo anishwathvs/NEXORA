@@ -39,6 +39,7 @@ interface DeploymentRecord {
 }
 
 const STATUS = ['None', 'Registered', 'Active', 'Triggered', 'Executed', 'Cancelled', 'Expired'];
+const MILESTONE_STATUS = ['None', 'Pending', 'Open', 'Released', 'Expired'];
 
 const connection = await network.getOrCreate();
 const { ethers, networkName } = connection;
@@ -138,7 +139,19 @@ try {
     const c = await registry.getCommitment(id);
     const account = await escrow.accountOf(id);
     console.log(`\nCommitment #${id}: status ${STATUS[Number(c.status)] ?? c.status}, amount ${c.amount}, token ${c.token}, recipient ${c.recipient}`);
-    console.log(`  escrow: deposited ${account.deposited}, released ${account.released}, refunded ${account.refunded}`);
+    const held = await escrow.heldBalance(id);
+    console.log(`  escrow: deposited ${account.deposited}, released ${account.released}, refunded ${account.refunded}, held ${held}`);
+    const balanced = account.deposited === account.released + account.refunded + held;
+    console.log(`  invariant deposited = released + refunded + held: ${balanced ? 'holds' : 'BROKEN'}`);
+    const milestones = await registry.milestonesOf(id);
+    for (const [i, m] of milestones.entries()) {
+      const [released, refunded, refundable] = await escrow.milestoneAccountOf(id, i);
+      console.log(
+        `  milestone ${i}: ${MILESTONE_STATUS[Number(m.status)] ?? m.status}, amount ${m.amount}, ${m.requiredApprovals} approval(s), ` +
+          `expires ${m.expiresAt === 0n ? '-' : new Date(Number(m.expiresAt) * 1000).toISOString()}, ` +
+          `released ${released}, refunded ${refunded}, refundable ${refundable}`,
+      );
+    }
     const topic = ethers.zeroPadValue(ethers.toBeHex(id), 32);
     const logs = [];
     // Many RPCs cap eth_getLogs ranges; page through from the start block.

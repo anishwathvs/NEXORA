@@ -28,6 +28,15 @@ export interface CommitmentBody {
     deadlineDays: number
   }
   action: { type?: 'FUND_MIGRATION'; amount: string; tokenSymbol: string; tokenAddress?: string; recipientAddress?: string }
+  /** Omitted: one milestone with the whole amount, deadline and threshold. */
+  milestones?: MilestoneInput[]
+}
+
+export interface MilestoneInput {
+  title: string
+  amount: string
+  deadlineDays: number
+  requiredApprovals: number
 }
 
 export interface CommitmentUpdateBody {
@@ -36,6 +45,7 @@ export interface CommitmentUpdateBody {
   trigger?: { eventType: EventType }
   conditions?: Partial<CommitmentBody['conditions']>
   action?: Partial<CommitmentBody['action']>
+  milestones?: MilestoneInput[]
 }
 
 export interface CommitmentQuery {

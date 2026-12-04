@@ -76,7 +76,19 @@ describe.skipIf(!hasTestDatabase)('Frontend support endpoints (e2e)', () => {
     const overview = await api(app, up).get('/overview').expect(200);
     expect(overview.body.commitments.byStatus).toEqual({ ACTIVE: 1 });
     expect(overview.body.commitments.byFundingStatus).toEqual({ UNFUNDED: 1 });
-    expect(overview.body.escrow).toEqual([{ tokenSymbol: 'USDC', commitments: 1, committed: '250', confirmedFunded: '0' }]);
+    expect(overview.body.escrow).toEqual([
+      {
+        tokenSymbol: 'USDC',
+        commitments: 1,
+        committed: '250',
+        confirmedFunded: '0',
+        // Nothing has moved on-chain: no confirmed releases, refunds or held funds.
+        released: '0',
+        refunded: '0',
+        locked: '0',
+        pending: '0',
+      },
+    ]);
   });
 
   it('does not trigger a full-funding commitment until funding is confirmed', async () => {

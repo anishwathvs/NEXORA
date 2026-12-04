@@ -66,14 +66,14 @@ Conventions
 | Method | Path | Access | Description |
 | --- | --- | --- | --- |
 | POST | `/commitments/validate` | user | Dry run → `{ valid, errors, warnings, dependencyId, summary }` |
-| POST | `/commitments` | sponsor maintainer | Create as `DRAFT` (requires a direct dependency upstream→downstream) |
+| POST | `/commitments` | sponsor maintainer | Create as `DRAFT` (requires a direct dependency upstream→downstream). Optional `milestones: [{ title, amount, deadlineDays, requiredApprovals }]` (1–10; allocations must sum to `action.amount`; `deadlineDays`/`requiredApprovals` must equal the longest deadline / highest threshold). Without it, one milestone mirrors the terms |
 | GET | `/commitments` | user | `projectId`, `role=sponsor\|upstream\|downstream\|any`, `status`, `fundingStatus`, `mine=true` (commitments touching projects the caller maintains) |
-| GET | `/commitments/:id` | user | With escrow records, migrations, approvals, executions and a rendered `summary` |
+| GET | `/commitments/:id` | user | With escrow records, migrations, approvals, executions, `milestones` (with `releasedAmount`, `refundedAmount`, `remainingAmount` from confirmed records) and a rendered `summary`. List items include milestone summaries |
 | PATCH | `/commitments/:id` | sponsor maintainer | `DRAFT` only |
 | POST | `/commitments/:id/activate` | sponsor maintainer | `DRAFT → ACTIVE` |
 | POST | `/commitments/:id/cancel` | sponsor maintainer | `DRAFT/ACTIVE → CANCELLED` |
 | GET | `/commitments/:id/audit` | user | Audit trail |
-| GET | `/commitments/:id/funding` | user | Confirmed, pending and gap |
+| GET | `/commitments/:id/funding` | user | Confirmed, pending and gap (what pending/open milestones still need), plus `balances`: deposited, released, refunded, held, locked, unlocked, pending, `invariantHolds`, per-milestone accounting |
 | POST | `/commitments/expire-overdue` | **ADMIN** | Expire triggered commitments past their deadline |
 
 State machine: `DRAFT → ACTIVE → TRIGGERED → MIGRATION_SUBMITTED → APPROVED →
@@ -94,11 +94,11 @@ MIGRATION_SUBMITTED → EXPIRED`; `DRAFT / ACTIVE → CANCELLED`.
 
 | Method | Path | Access | Description |
 | --- | --- | --- | --- |
-| POST | `/commitments/:id/migrations` | downstream maintainer | `{ prUrl, title?, notes? }`; PR must be in the downstream repository; commitment must be `TRIGGERED` and within its deadline. Stores GitHub PR metadata (state, merged, head SHA, author, review counts) or `metadataStatus: UNAVAILABLE` |
+| POST | `/commitments/:id/migrations` | downstream maintainer | `{ prUrl, title?, notes?, milestoneIndex? }` (default: the first OPEN milestone; the milestone must be OPEN and within its deadline, 409 once past it); PR must be in the downstream repository; commitment must be `TRIGGERED` and within its deadline. Stores GitHub PR metadata (state, merged, head SHA, author, review counts) or `metadataStatus: UNAVAILABLE` |
 | GET | `/migrations` | user | `commitmentId`, `projectId`, `reviewStatus`, `reviewable=true` (open submissions the caller may review), `mine=true` (submitted by the caller or for projects they maintain). Items include a commitment summary and approval count |
 | GET | `/migrations/:id` | user | With approvals |
 | POST | `/migrations/:id/refresh-metadata` | involved maintainer | Re-fetch PR metadata |
-| POST | `/migrations/:id/approvals` | upstream or sponsor maintainer | `{ decision: APPROVE \| REQUEST_CHANGES \| REJECT, comment? }`. Not allowed: the submitter, downstream maintainers, admins without maintainership. Reaching `requiredApprovals` approves the commitment and creates a `PENDING` execution |
+| POST | `/migrations/:id/approvals` | upstream or sponsor maintainer | `{ decision: APPROVE \| REQUEST_CHANGES \| REJECT, comment? }`. Not allowed: the submitter, downstream maintainers, admins without maintainership. Reaching the milestone's `requiredApprovals` approves the commitment and creates a `PENDING` execution for that milestone and its allocation |
 | GET | `/migrations/:id/approvals` | user | |
 | GET | `/migrations/:id/approvals/eligibility` | user | `{ canReview, asProjectId, reason, requiresReleaseSignature }` using the same rules as the POST |
 
@@ -137,18 +137,18 @@ Available when `BLOCKCHAIN_ENABLED=true`. Otherwise `config` reports
 | GET | `/chain/status` | user | Network check result, listener cursor, processed-log counts, recent rejections, open backend transactions |
 | POST | `/chain/status/verify` | admin | Re-run the network, code and role checks |
 | POST | `/chain/faucet` | user | Mint test tokens to the caller's wallet (test chains; one per cooldown, 429 otherwise) → `{ txHash, … }` |
-| GET | `/chain/commitments/:id/registration` | user | `register` parameters for the commitment plus `blockers`; `parentCommitmentId` optional |
+| GET | `/chain/commitments/:id/registration` | user | Registration parameters plus `blockers`: `function` (`register` or `registerWithMilestones`), `params`, `milestones` (base units), `parentMilestone`, parent candidates with their milestones; `parentCommitmentId` and `parentMilestone` optional |
 | GET | `/chain/commitments/:id/activity` | user | On-chain link and status, processed logs and backend transactions |
 | GET | `/chain/migrations/:id/release-approval` | user | EIP-712 typed data to sign, whether the caller is a registered approver, and when they signed |
 | POST | `/chain/migrations/:id/release-signature` | reviewer who approved | `{ signature }` for an approval given without one |
-| GET | `/chain/executions/:id/release-package` | user | Collected signatures and the ready-to-send `release` call, or `blockers` |
+| GET | `/chain/executions/:id/release-package` | user | Collected signatures and the ready-to-send `release(id, milestoneIndex, …)` call, or `blockers` (milestone not open, escrow below its allocation, quorum not reached) |
 | POST | `/chain/events/:id/verify` | user | Check the event's facts against GitHub (or the chain) → `{ status, detail }` |
 
 ## Analysis
 
 | Method | Path | Access | Description |
 | --- | --- | --- | --- |
-| GET | `/overview` | user | Dashboard counts from stored records: projects, dependencies, commitments by status and funding status, events, executions, migrations by review status, escrow committed vs confirmed per token, unread notifications |
+| GET | `/overview` | user | Dashboard counts from stored records: projects, dependencies, commitments by status and funding status, events, executions, migrations by review status, escrow per token (committed, confirmed held, and released, refunded, locked, pending from confirmed/pending records), unread notifications |
 | GET | `/risk/projects?ids=a,b` | user | Batch Risk Radar (≤ 50 ids) → `{ items: [{ projectId, score, level, assessedAt }] }`, same scores as the single endpoint |
 | GET | `/projects/:id/risk` | user | Score 0–100, level, and five factors (active incidents 35, commitment coverage 25, escrow funding 20, deadline pressure 10, dependency exposure 10), each with value, contribution, explanation and evidence IDs |
 | POST | `/simulations/incidents` | user | What-If Simulator `{ projectId, eventType, severity, version?, previousVersion?, maxDepth?, includeCascade? }` → affected projects, eligible commitments by stage (incl. chain-reaction cascade), funding gaps per token. Runs in a `READ ONLY` transaction |

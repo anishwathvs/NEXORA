@@ -20,6 +20,7 @@ import { lower, uuidToBytes32 } from './chain-ids.js';
 export const RELEASE_APPROVAL_TYPES: { ReleaseApproval: TypedDataField[] } = {
   ReleaseApproval: [
     { name: 'commitmentId', type: 'uint256' },
+    { name: 'milestoneIndex', type: 'uint256' },
     { name: 'migrationRef', type: 'bytes32' },
     { name: 'recipient', type: 'address' },
     { name: 'token', type: 'address' },
@@ -28,8 +29,12 @@ export const RELEASE_APPROVAL_TYPES: { ReleaseApproval: TypedDataField[] } = {
   ],
 };
 
+/** EscrowManager EIP-712 domain version (v2: milestone releases). */
+export const RELEASE_DOMAIN_VERSION = '2';
+
 export interface ReleaseApprovalMessage {
   commitmentId: string;
+  milestoneIndex: string;
   migrationRef: string;
   recipient: string;
   token: string;
@@ -64,6 +69,11 @@ type LinkedCommitment = Commitment & {
 @Injectable()
 export class ReleaseSignaturesService {
   private readonly recipientCache = new Map<string, string>();
+  /** Open milestones' registered amount and deadline (immutable once open). */
+  private readonly milestoneCache = new Map<
+    string,
+    { amount: string; expiresAt: bigint }
+  >();
 
   constructor(
     private readonly chain: ChainClientService,
@@ -105,10 +115,24 @@ export class ReleaseSignaturesService {
     migrationPrId: string,
   ): Promise<ReleaseTypedData> {
     this.assertSignable(commitment);
+    const migration = await this.prisma.client.migrationPR.findUniqueOrThrow({
+      where: { id: migrationPrId },
+      select: { milestoneIndex: true, commitmentId: true },
+    });
+    if (migration.commitmentId !== commitment.id)
+      throw new ConflictException('The migration belongs to another commitment');
+    const milestone = await this.registeredMilestone(
+      commitment.onchainId,
+      migration.milestoneIndex,
+    );
+    if (milestone.expiresAt * 1000n <= BigInt(Date.now()))
+      throw new ConflictException(
+        `The settlement window of milestone ${migration.milestoneIndex + 1} has closed`,
+      );
     return {
       domain: {
         name: 'NEXORA Escrow',
-        version: '1',
+        version: RELEASE_DOMAIN_VERSION,
         chainId: this.chain.chainId,
         verifyingContract: this.chain.escrowAddress,
       },
@@ -116,13 +140,14 @@ export class ReleaseSignaturesService {
       primaryType: 'ReleaseApproval',
       message: {
         commitmentId: commitment.onchainId.toString(),
+        milestoneIndex: migration.milestoneIndex.toString(),
         migrationRef: uuidToBytes32(migrationPrId),
         recipient: await this.registeredRecipient(commitment.onchainId),
         token: commitment.tokenAddress!,
-        amount: commitment.onchainAmount,
-        deadline: Math.floor(
-          commitment.settlementExpiresAt!.getTime() / 1000,
-        ).toString(),
+        // The milestone's allocation, and its own settlement deadline: an
+        // approval is useless after the milestone closes anyway.
+        amount: milestone.amount,
+        deadline: milestone.expiresAt.toString(),
       },
     };
   }
@@ -166,6 +191,7 @@ export class ReleaseSignaturesService {
       throw new BadRequestException(
         'releaseSignature was not produced by your wallet for this release',
       );
+    const milestoneIndex = Number(typed.message.milestoneIndex);
     const stored = await db.releaseSignature.upsert({
       where: { migrationPrId_signer: { migrationPrId, signer: wallet } },
       create: {
@@ -175,10 +201,12 @@ export class ReleaseSignaturesService {
         signer: wallet,
         signature: input.signature,
         deadline: BigInt(typed.message.deadline),
+        milestoneIndex,
       },
       update: {
         signature: input.signature,
         deadline: BigInt(typed.message.deadline),
+        milestoneIndex,
       },
     });
     await this.audit.record(db, {
@@ -189,6 +217,7 @@ export class ReleaseSignaturesService {
       metadata: {
         migrationPrId,
         commitmentId: commitment.id,
+        milestoneIndex,
         signer: wallet,
         deadline: typed.message.deadline,
       },
@@ -217,14 +246,30 @@ export class ReleaseSignaturesService {
       blockers.push(`The commitment is ${commitment.onchainStatus} on-chain`);
     if (execution.status !== 'PENDING' && execution.status !== 'SUBMITTED')
       blockers.push(`The execution is ${execution.status}`);
-    if (commitment.fundingStatus !== 'FUNDED')
-      blockers.push(
-        `The escrow is ${commitment.fundingStatus.replaceAll('_', ' ').toLowerCase()}`,
-      );
+    const milestone = await this.prisma.client.milestone.findUnique({
+      where: {
+        commitmentId_index: {
+          commitmentId: commitment.id,
+          index: execution.milestoneIndex,
+        },
+      },
+    });
+    if (!milestone)
+      blockers.push(`The commitment has no milestone ${execution.milestoneIndex}`);
+    else {
+      if (milestone.status !== 'OPEN')
+        blockers.push(`Milestone ${milestone.index + 1} is ${milestone.status}`);
+      // The contract pays a milestone from whatever the escrow holds.
+      if (commitment.fundedAmount.lt(milestone.amount))
+        blockers.push(
+          `The escrow holds ${commitment.fundedAmount.toFixed()} ${commitment.tokenSymbol}; milestone ${milestone.index + 1} needs ${milestone.amount.toFixed()}`,
+        );
+    }
     if (
       blockers.length > 0 ||
       !this.isLinked(commitment) ||
-      !execution.migrationPrId
+      !execution.migrationPrId ||
+      !milestone
     ) {
       return {
         ready: false,
@@ -275,9 +320,9 @@ export class ReleaseSignaturesService {
         }
       })
       .sort((a, b) => (BigInt(a.signer) < BigInt(b.signer) ? -1 : 1));
-    if (valid.length < commitment.requiredApprovals)
+    if (valid.length < milestone.requiredApprovals)
       blockers.push(
-        `${valid.length} of ${commitment.requiredApprovals} required approval signature(s) collected`,
+        `${valid.length} of ${milestone.requiredApprovals} required approval signature(s) collected`,
       );
     return {
       ready: blockers.length === 0,
@@ -295,6 +340,7 @@ export class ReleaseSignaturesService {
               function: 'release',
               args: {
                 commitmentId: typed.message.commitmentId,
+                milestoneIndex: typed.message.milestoneIndex,
                 migrationRef: typed.message.migrationRef,
                 deadline: typed.message.deadline,
                 signers: valid.map((r) => r.signer),
@@ -303,6 +349,23 @@ export class ReleaseSignaturesService {
             }
           : null,
     };
+  }
+
+  /** The registered amount and deadline of an open milestone. */
+  private async registeredMilestone(onchainId: bigint, index: number) {
+    const key = `${this.chain.chainId}:${onchainId.toString()}:${index}`;
+    const cached = this.milestoneCache.get(key);
+    if (cached) return cached;
+    const m = await this.chain.withTimeout(
+      this.chain.registry().getFunction('getMilestone')(onchainId, index),
+    );
+    const value = { amount: BigInt(m.amount).toString(), expiresAt: BigInt(m.expiresAt) };
+    if (value.expiresAt === 0n)
+      throw new ConflictException(
+        `Milestone ${index + 1} is not open on-chain yet`,
+      );
+    this.milestoneCache.set(key, value);
+    return value;
   }
 
   private async registeredRecipient(onchainId: bigint): Promise<string> {

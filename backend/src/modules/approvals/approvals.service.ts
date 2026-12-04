@@ -93,6 +93,14 @@ export class ApprovalsService {
           requiresReleaseSignature: false,
         };
       }
+      const milestone = await this.milestoneOf(migration);
+      if (milestone.status !== 'OPEN')
+        return {
+          canReview: false,
+          asProjectId,
+          reason: `Milestone ${milestone.index + 1} is ${milestone.status}`,
+          requiresReleaseSignature: false,
+        };
       const requiresReleaseSignature = this.releaseSignatures.isLinked(commitment);
       if (requiresReleaseSignature) {
         try {
@@ -146,6 +154,11 @@ export class ApprovalsService {
         `Migration is ${migration.reviewStatus} and commitment is ${commitment.status}; it is not open for review`,
       );
     }
+    const milestone = await this.milestoneOf(migration);
+    if (milestone.status !== 'OPEN')
+      throw new ConflictException(
+        `Milestone ${milestone.index + 1} is ${milestone.status}; it is not open for review`,
+      );
     const onchain = this.releaseSignatures.isLinked(commitment);
     if (onchain && dto.decision === 'APPROVE') {
       if (!dto.releaseSignature)
@@ -205,6 +218,7 @@ export class ApprovalsService {
         metadata: {
           migrationPrId,
           commitmentId: commitment.id,
+          milestoneIndex: locked.milestoneIndex,
           approverProjectId,
           headSha: locked.headSha,
         },
@@ -317,7 +331,11 @@ export class ApprovalsService {
           },
         })
       : await tx.approval.count({ where: { migrationPrId, decision: 'APPROVE' } });
-    if (approvals < commitment.requiredApprovals) return null;
+    const pr = await tx.migrationPR.findUniqueOrThrow({ where: { id: migrationPrId } });
+    const milestone = await tx.milestone.findUniqueOrThrow({
+      where: { commitmentId_index: { commitmentId: commitment.id, index: pr.milestoneIndex } },
+    });
+    if (approvals < milestone.requiredApprovals) return null;
     await tx.migrationPR.update({
       where: { id: migrationPrId },
       data: { reviewStatus: 'APPROVED' },
@@ -326,9 +344,9 @@ export class ApprovalsService {
       actorId,
       action: 'commitment.approved',
       data: { approvedAt: new Date() },
-      metadata: { migrationPrId, approvals, signed: onchain },
+      metadata: { migrationPrId, milestoneIndex: milestone.index, approvals, signed: onchain },
     });
-    const execution = await this.executions.createPending(tx, commitment, migrationPrId, actorId);
+    const execution = await this.executions.createPending(tx, commitment, migrationPrId, actorId, milestone);
     await this.notifications.notify(
       tx,
       await this.access.maintainerUserIds(
@@ -347,6 +365,14 @@ export class ApprovalsService {
       actorId,
     );
     return execution;
+  }
+
+  private async milestoneOf(migration: MigrationPR) {
+    return this.prisma.client.milestone.findUniqueOrThrow({
+      where: {
+        commitmentId_index: { commitmentId: migration.commitmentId, index: migration.milestoneIndex },
+      },
+    });
   }
 
   async list(migrationPrId: string) {

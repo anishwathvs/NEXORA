@@ -51,7 +51,8 @@ export const queryKeys = {
     config: ['chain', 'config'] as const,
     status: ['chain', 'status'] as const,
     activity: (commitmentId: string) => ['chain', 'activity', commitmentId] as const,
-    registration: (commitmentId: string, parent?: string) => ['chain', 'registration', commitmentId, parent ?? null] as const,
+    registration: (commitmentId: string, parent?: string, parentMilestone = 0) =>
+      ['chain', 'registration', commitmentId, parent ?? null, parentMilestone] as const,
     releaseApproval: (migrationPrId: string) => ['chain', 'release-approval', migrationPrId] as const,
     releasePackage: (executionId: string) => ['chain', 'release-package', executionId] as const,
     /** Wallet reads: token balance, allowance, escrow account. */

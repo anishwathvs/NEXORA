@@ -10,7 +10,7 @@ import { ReleaseSignaturesService } from './release-signatures.service.js';
 
 export interface RelayerAction {
   commitmentId: string;
-  action: 'trigger' | 'triggerByParent' | 'release';
+  action: 'trigger' | 'triggerByParent' | 'release' | 'expireMilestone';
   txHash?: string;
   skipped?: string;
 }
@@ -66,6 +66,7 @@ export class ChainRelayerService {
       if (this.chain.relayerSigner()) {
         result.actions.push(...(await this.chainReactions()));
         result.actions.push(...(await this.releases()));
+        result.actions.push(...(await this.milestoneExpiries()));
       }
       return result;
     } finally {
@@ -223,14 +224,14 @@ export class ChainRelayerService {
           },
         },
       });
-      if (
-        parent?.onchainStatus !== 'EXECUTED' ||
-        parent.status !== 'EXECUTED'
-      ) {
+      const wait = parent
+        ? await this.parentBlocker(parent.id, child.onchainParentMilestone ?? 0)
+        : 'The parent commitment is not linked';
+      if (wait) {
         actions.push({
           commitmentId: child.id,
           action: 'triggerByParent',
-          skipped: 'The parent commitment is not executed on-chain',
+          skipped: wait,
         });
         continue;
       }
@@ -278,7 +279,6 @@ export class ChainRelayerService {
           onchainChainId: this.chain.chainId,
           onchainStatus: 'TRIGGERED',
           status: 'APPROVED',
-          fundingStatus: 'FUNDED',
         },
       },
       take: 25,
@@ -301,6 +301,7 @@ export class ChainRelayerService {
         fn: 'release',
         args: [
           a.commitmentId,
+          a.milestoneIndex,
           a.migrationRef,
           a.deadline,
           a.signers,
@@ -309,6 +310,7 @@ export class ChainRelayerService {
         links: {
           commitmentId: execution.commitmentId,
           executionId: execution.id,
+          milestoneIndex: execution.milestoneIndex,
         },
       });
       if (!sent.sent) {
@@ -332,6 +334,89 @@ export class ChainRelayerService {
         action: 'release',
         txHash: sent.txHash,
       });
+    }
+    return actions;
+  }
+
+  /**
+   * Why a child cannot be triggered by its parent yet, or null. Mirrors
+   * CommitmentRegistry.triggerByParent: parentMilestone 0 needs every parent
+   * milestone released (the parent fully executed); k needs milestone k-1.
+   * Only milestone states written by the listener from final logs count.
+   */
+  private async parentBlocker(
+    parentId: string,
+    parentMilestone: number,
+  ): Promise<string | null> {
+    const milestones = await this.prisma.client.milestone.findMany({
+      where: { commitmentId: parentId },
+      select: { index: true, status: true },
+    });
+    if (parentMilestone === 0) {
+      const parent = await this.prisma.client.commitment.findUniqueOrThrow({
+        where: { id: parentId },
+        select: { onchainStatus: true, status: true },
+      });
+      if (parent.onchainStatus !== 'EXECUTED' || parent.status !== 'EXECUTED')
+        return 'The parent commitment is not executed on-chain';
+      if (!milestones.every((m) => m.status === 'RELEASED'))
+        return 'The parent did not release every milestone';
+      return null;
+    }
+    const m = milestones.find((x) => x.index === parentMilestone - 1);
+    return m?.status === 'RELEASED'
+      ? null
+      : `The parent milestone ${parentMilestone} is not released on-chain`;
+  }
+
+  /**
+   * Sends the permissionless CommitmentRegistry.expireMilestone for open
+   * milestones whose on-chain deadline passed, so their unearned allocation
+   * becomes refundable. The sender simulates first: a milestone the chain
+   * still considers open is skipped, not sent.
+   */
+  private async milestoneExpiries(): Promise<RelayerAction[]> {
+    const relayer = this.chain.relayerSigner()!;
+    // The registry compares against block time, not this server's clock.
+    const latest = await this.chain.withTimeout(
+      this.chain.provider.getBlock('latest'),
+    );
+    if (!latest) return [];
+    const lapsed = await this.prisma.client.milestone.findMany({
+      where: {
+        status: 'OPEN',
+        deadlineAt: { lt: new Date(latest.timestamp * 1000) },
+        commitment: {
+          onchainChainId: this.chain.chainId,
+          onchainStatus: 'TRIGGERED',
+        },
+      },
+      include: { commitment: { select: { id: true, onchainId: true } } },
+      take: 25,
+    });
+    const actions: RelayerAction[] = [];
+    for (const m of lapsed) {
+      const busy = await this.prisma.client.chainTransaction.count({
+        where: {
+          commitmentId: m.commitmentId,
+          kind: 'EXPIRE_MILESTONE',
+          milestoneIndex: m.index,
+          status: { in: ['PENDING', 'SUBMITTED'] },
+        },
+      });
+      if (busy > 0) continue;
+      const sent = await this.sender.send({
+        kind: 'EXPIRE_MILESTONE',
+        contract: this.chain.registry(relayer),
+        fn: 'expireMilestone',
+        args: [m.commitment.onchainId, m.index],
+        links: { commitmentId: m.commitmentId, milestoneIndex: m.index },
+      });
+      actions.push(
+        sent.sent
+          ? { commitmentId: m.commitmentId, action: 'expireMilestone', txHash: sent.txHash }
+          : { commitmentId: m.commitmentId, action: 'expireMilestone', skipped: sent.reason },
+      );
     }
     return actions;
   }

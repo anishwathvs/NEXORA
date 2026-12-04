@@ -6,6 +6,13 @@ procedure to do it. Every step uses real Amoy transactions signed by your own
 testnet wallets. Record the evidence in the table at the end and commit
 `blockchain/deployments/amoy.json` only after `npm run verify:amoy` passes.
 
+**Contract version 2 (milestone escrow).** Deploy the current contracts: the
+EIP-712 domain is `NEXORA Escrow` version `2` and `release` takes a milestone
+index (see "Breaking changes from v1" in `docs/blockchain-integration.md`).
+`verify:amoy` fails on a record that still says version `1`. Run the backend
+migrations (`npm --prefix backend run prisma:deploy`) before starting the
+backend against the new deployment.
+
 Run everything on a machine you control (your own computer). Keys stay in
 the Hardhat keystore or in git-ignored `.env` files, and never go into chat,
 issues, commits or screenshots.
@@ -146,6 +153,9 @@ the head by about a minute or two. Note each transaction hash.
 | 12 | — | Execution shows **Confirmed** with the tx link; the escrow card shows 0 held | Database record written by the listener |
 | 13 | — | The relayer calls `triggerByParent(C2)` | Tx hash; C2 **Triggered** on-chain with source ParentExecuted |
 | 14 | — | Rescan, below | No new rows |
+| 15 | Account 1 | Milestone escrow: new commitment C3 with **Pay in milestones** (e.g. 60 tUSD / 30 days and 40 tUSD / 1 day, 1 approval each), register (the card shows the plan), activate, deposit 60 then 40 | Register tx (`registerWithMilestones`), two deposit tx hashes |
+| 16 | — | Trigger C3 (a new verified release event), submit and approve a PR for milestone 1, release | Release tx hash; milestone 1 **Released**, C3 back to **Triggered**, 60 paid |
+| 17 | — | After milestone 2's day passes: the relayer sends `expireMilestone`, then Account 1 refunds 40 from the card | Expire and refund tx hashes; milestone 2 **Expired**, C3 **Executed**; balances deposited 100 = released 60 + refunded 40 + held 0 |
 
 Independent checks, read-only, run from `blockchain/`:
 
@@ -185,3 +195,5 @@ look like growth.
 | Backend payment confirmation | | Execution CONFIRMED, RELEASE escrow record |
 | Downstream activation | | `triggerByParent` tx hash |
 | Duplicate prevention | | `chain:rescan` output |
+| Milestone release (partial payment) | | Release tx hash, `FundsReleased` with `milestoneIndex` |
+| Milestone expiry and refund | | `MilestoneExpired`, `MilestoneRefunded` tx hashes; `NEXORA_INSPECT_COMMITMENTS` shows the invariant holding |

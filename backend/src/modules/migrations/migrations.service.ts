@@ -24,6 +24,7 @@ export interface SubmitMigrationDto {
   prUrl: string;
   title?: string;
   notes?: string;
+  milestoneIndex?: number;
 }
 
 function metadataFields(result: FetchResult<PullRequestMetadata>) {
@@ -86,23 +87,35 @@ export class MigrationsService {
         `Commitment is ${commitment.status}; migrations can only be submitted once it is TRIGGERED`,
       );
     }
-    if (commitment.deadlineAt && commitment.deadlineAt.getTime() < Date.now()) {
+    const milestones = await this.prisma.client.milestone.findMany({
+      where: { commitmentId },
+      orderBy: { index: 'asc' },
+    });
+    const milestone =
+      dto.milestoneIndex === undefined
+        ? milestones.find((m) => m.status === 'OPEN')
+        : milestones.find((m) => m.index === dto.milestoneIndex);
+    if (!milestone)
+      throw new BadRequestException(
+        dto.milestoneIndex === undefined
+          ? 'The commitment has no open milestone'
+          : `The commitment has no milestone ${dto.milestoneIndex + 1}`,
+      );
+    if (milestone.status !== 'OPEN')
+      throw new ConflictException(
+        `Milestone ${milestone.index + 1} is ${milestone.status}; migrations can only be submitted for an open milestone`,
+      );
+    const deadline = milestone.deadlineAt ?? commitment.deadlineAt;
+    if (deadline && deadline.getTime() < Date.now()) {
       await this.prisma.client.$transaction((tx) =>
-        this.commitments.transition(
-          tx,
-          commitment.id,
-          ['TRIGGERED'],
-          'EXPIRED',
-          {
-            actorId: user.id,
-            action: 'commitment.expired',
-            data: { expiredAt: new Date() },
-            metadata: { reason: 'deadline passed before submission' },
-          },
-        ),
+        this.commitments.expireMilestone(tx, commitment.id, milestone.index, {
+          actorId: user.id,
+        }),
       );
       throw new ConflictException(
-        'The migration deadline has passed; the commitment has expired',
+        milestones.length === 1
+          ? 'The migration deadline has passed; the commitment has expired'
+          : `The deadline of milestone ${milestone.index + 1} has passed; it has expired`,
       );
     }
 
@@ -142,6 +155,7 @@ export class MigrationsService {
           where: { id: existing.id },
           data: {
             reviewStatus: 'PENDING_REVIEW',
+            milestoneIndex: milestone.index,
             title: dto.title ?? existing.title,
             notes: dto.notes ?? existing.notes,
             ...metadata,
@@ -168,6 +182,7 @@ export class MigrationsService {
             prUrl: pr.prUrl,
             repositoryFullName: pr.fullName,
             prNumber: pr.number,
+            milestoneIndex: milestone.index,
             title:
               dto.title ??
               (metadata.metadataStatus === 'FETCHED'
@@ -186,6 +201,7 @@ export class MigrationsService {
           entityId: saved.id,
           metadata: {
             commitmentId,
+            milestoneIndex: milestone.index,
             prUrl: pr.prUrl,
             metadataStatus: metadata.metadataStatus,
           },
@@ -199,7 +215,7 @@ export class MigrationsService {
         {
           actorId: user.id,
           action: 'commitment.migration_submitted',
-          metadata: { migrationPrId: saved.id },
+          metadata: { migrationPrId: saved.id, milestoneIndex: milestone.index },
         },
       );
       const reviewers = await this.access.maintainerUserIds(
@@ -212,7 +228,10 @@ export class MigrationsService {
         {
           type: 'MIGRATION_SUBMITTED',
           title: `Migration PR submitted: ${commitment.title}`,
-          body: `${downstream.githubFullName} submitted ${pr.prUrl} for review.`,
+          body:
+            milestones.length > 1
+              ? `${downstream.githubFullName} submitted ${pr.prUrl} for milestone ${milestone.index + 1} (${milestone.title}).`
+              : `${downstream.githubFullName} submitted ${pr.prUrl} for review.`,
           entityType: 'MigrationPR',
           entityId: saved.id,
         },
@@ -295,7 +314,17 @@ export class MigrationsService {
         take: query.take,
         include: {
           commitment: {
-            select: { id: true, title: true, status: true, requiredApprovals: true, deadlineAt: true },
+            select: {
+              id: true,
+              title: true,
+              status: true,
+              requiredApprovals: true,
+              deadlineAt: true,
+              milestones: {
+                orderBy: { index: 'asc' },
+                select: { index: true, title: true, amount: true, requiredApprovals: true, status: true, deadlineAt: true },
+              },
+            },
           },
           _count: { select: { approvals: true } },
         },
@@ -328,6 +357,10 @@ export class MigrationsService {
             title: true,
             status: true,
             requiredApprovals: true,
+            milestones: {
+              orderBy: { index: 'asc' },
+              select: { index: true, title: true, amount: true, requiredApprovals: true, status: true, deadlineAt: true },
+            },
           },
         },
       },

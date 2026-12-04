@@ -23,7 +23,7 @@ export interface MigrationQuery {
 export const migrationsApi = {
   list: (q: MigrationQuery = {}) => http.get<Page<MigrationListItem>>('/migrations', { ...q }),
   get: (id: string) => http.get<MigrationDetail>(`/migrations/${id}`),
-  submit: (commitmentId: string, body: { prUrl: string; title?: string; notes?: string }) =>
+  submit: (commitmentId: string, body: { prUrl: string; title?: string; notes?: string; milestoneIndex?: number }) =>
     http.post<MigrationPR>(`/commitments/${commitmentId}/migrations`, body),
   refreshMetadata: (id: string) => http.post<MigrationPR>(`/migrations/${id}/refresh-metadata`),
   approvals: (id: string) => http.get<Approval[]>(`/migrations/${id}/approvals`),

@@ -14,8 +14,11 @@ export const chainApi = {
   config: () => http.get<ChainConfig>('/chain/config'),
   status: () => http.get<ChainStatus>('/chain/status'),
   faucet: () => http.post<FaucetResult>('/chain/faucet'),
-  registration: (commitmentId: string, parentCommitmentId?: string) =>
-    http.get<RegistrationPlan>(`/chain/commitments/${commitmentId}/registration`, { parentCommitmentId }),
+  registration: (commitmentId: string, parentCommitmentId?: string, parentMilestone = 0) =>
+    http.get<RegistrationPlan>(`/chain/commitments/${commitmentId}/registration`, {
+      parentCommitmentId,
+      parentMilestone: parentMilestone ? String(parentMilestone) : undefined,
+    }),
   activity: (commitmentId: string) => http.get<OnchainActivity>(`/chain/commitments/${commitmentId}/activity`),
   releaseApproval: (migrationPrId: string) =>
     http.get<ReleaseApprovalInfo>(`/chain/migrations/${migrationPrId}/release-approval`),

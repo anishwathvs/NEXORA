@@ -65,6 +65,17 @@ export const CommitmentRegistryAbi = [
     "type": "error"
   },
   {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "executionRef",
+        "type": "bytes32"
+      }
+    ],
+    "name": "ExecutionRefAlreadyUsed",
+    "type": "error"
+  },
+  {
     "inputs": [],
     "name": "ExpectedPause",
     "type": "error"
@@ -78,6 +89,43 @@ export const CommitmentRegistryAbi = [
       }
     ],
     "name": "InvalidApprover",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "commitmentId",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "milestoneIndex",
+        "type": "uint256"
+      }
+    ],
+    "name": "InvalidMilestone",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "commitmentId",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "milestoneIndex",
+        "type": "uint256"
+      },
+      {
+        "internalType": "enum ICommitmentRegistry.MilestoneStatus",
+        "name": "current",
+        "type": "uint8"
+      }
+    ],
+    "name": "InvalidMilestoneStatus",
     "type": "error"
   },
   {
@@ -122,6 +170,22 @@ export const CommitmentRegistryAbi = [
     "inputs": [
       {
         "internalType": "uint256",
+        "name": "total",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "amount",
+        "type": "uint256"
+      }
+    ],
+    "name": "MilestoneAllocationMismatch",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
         "name": "commitmentId",
         "type": "uint256"
       },
@@ -159,6 +223,22 @@ export const CommitmentRegistryAbi = [
       }
     ],
     "name": "NotEscrowManager",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "parentId",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "milestoneIndex",
+        "type": "uint256"
+      }
+    ],
+    "name": "ParentMilestoneNotReleased",
     "type": "error"
   },
   {
@@ -344,6 +424,43 @@ export const CommitmentRegistryAbi = [
       },
       {
         "indexed": false,
+        "internalType": "uint256[]",
+        "name": "amounts",
+        "type": "uint256[]"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint64[]",
+        "name": "settlementWindows",
+        "type": "uint64[]"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint8[]",
+        "name": "requiredApprovals",
+        "type": "uint8[]"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "parentMilestone",
+        "type": "uint256"
+      }
+    ],
+    "name": "CommitmentMilestonesSet",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "uint256",
+        "name": "commitmentId",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
         "internalType": "bytes32",
         "name": "sponsorProjectId",
         "type": "bytes32"
@@ -467,6 +584,56 @@ export const CommitmentRegistryAbi = [
     "anonymous": false,
     "inputs": [
       {
+        "indexed": true,
+        "internalType": "uint256",
+        "name": "commitmentId",
+        "type": "uint256"
+      },
+      {
+        "indexed": true,
+        "internalType": "uint256",
+        "name": "milestoneIndex",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "address",
+        "name": "by",
+        "type": "address"
+      }
+    ],
+    "name": "MilestoneExpired",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "uint256",
+        "name": "commitmentId",
+        "type": "uint256"
+      },
+      {
+        "indexed": true,
+        "internalType": "uint256",
+        "name": "milestoneIndex",
+        "type": "uint256"
+      },
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "executionRef",
+        "type": "bytes32"
+      }
+    ],
+    "name": "MilestoneReleased",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
         "indexed": false,
         "internalType": "address",
         "name": "account",
@@ -580,6 +747,19 @@ export const CommitmentRegistryAbi = [
   {
     "inputs": [],
     "name": "MAX_APPROVERS",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "MAX_MILESTONES",
     "outputs": [
       {
         "internalType": "uint256",
@@ -753,12 +933,49 @@ export const CommitmentRegistryAbi = [
   {
     "inputs": [
       {
+        "internalType": "bytes32",
+        "name": "executionRef",
+        "type": "bytes32"
+      }
+    ],
+    "name": "executionRefUsed",
+    "outputs": [
+      {
+        "internalType": "bool",
+        "name": "",
+        "type": "bool"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
         "internalType": "uint256",
         "name": "commitmentId",
         "type": "uint256"
       }
     ],
     "name": "expire",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "commitmentId",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "milestoneIndex",
+        "type": "uint256"
+      }
+    ],
+    "name": "expireMilestone",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"
@@ -826,6 +1043,21 @@ export const CommitmentRegistryAbi = [
             "type": "uint64"
           },
           {
+            "internalType": "uint8",
+            "name": "milestoneCount",
+            "type": "uint8"
+          },
+          {
+            "internalType": "uint8",
+            "name": "settledMilestones",
+            "type": "uint8"
+          },
+          {
+            "internalType": "uint8",
+            "name": "releasedMilestones",
+            "type": "uint8"
+          },
+          {
             "internalType": "uint256",
             "name": "amount",
             "type": "uint256"
@@ -833,6 +1065,11 @@ export const CommitmentRegistryAbi = [
           {
             "internalType": "uint256",
             "name": "parentId",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "parentMilestone",
             "type": "uint256"
           },
           {
@@ -867,6 +1104,67 @@ export const CommitmentRegistryAbi = [
           }
         ],
         "internalType": "struct ICommitmentRegistry.Commitment",
+        "name": "",
+        "type": "tuple"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "commitmentId",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "milestoneIndex",
+        "type": "uint256"
+      }
+    ],
+    "name": "getMilestone",
+    "outputs": [
+      {
+        "components": [
+          {
+            "internalType": "uint256",
+            "name": "amount",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint64",
+            "name": "settlementWindow",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint64",
+            "name": "expiresAt",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint64",
+            "name": "settledAt",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint8",
+            "name": "requiredApprovals",
+            "type": "uint8"
+          },
+          {
+            "internalType": "enum ICommitmentRegistry.MilestoneStatus",
+            "name": "status",
+            "type": "uint8"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "executionRef",
+            "type": "bytes32"
+          }
+        ],
+        "internalType": "struct ICommitmentRegistry.Milestone",
         "name": "",
         "type": "tuple"
       }
@@ -967,14 +1265,75 @@ export const CommitmentRegistryAbi = [
         "type": "uint256"
       },
       {
+        "internalType": "uint256",
+        "name": "milestoneIndex",
+        "type": "uint256"
+      },
+      {
         "internalType": "bytes32",
         "name": "executionRef",
         "type": "bytes32"
       }
     ],
-    "name": "markExecuted",
+    "name": "markMilestoneReleased",
     "outputs": [],
     "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "commitmentId",
+        "type": "uint256"
+      }
+    ],
+    "name": "milestonesOf",
+    "outputs": [
+      {
+        "components": [
+          {
+            "internalType": "uint256",
+            "name": "amount",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint64",
+            "name": "settlementWindow",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint64",
+            "name": "expiresAt",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint64",
+            "name": "settledAt",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint8",
+            "name": "requiredApprovals",
+            "type": "uint8"
+          },
+          {
+            "internalType": "enum ICommitmentRegistry.MilestoneStatus",
+            "name": "status",
+            "type": "uint8"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "executionRef",
+            "type": "bytes32"
+          }
+        ],
+        "internalType": "struct ICommitmentRegistry.Milestone[]",
+        "name": "",
+        "type": "tuple[]"
+      }
+    ],
+    "stateMutability": "view",
     "type": "function"
   },
   {
@@ -1063,6 +1422,109 @@ export const CommitmentRegistryAbi = [
       }
     ],
     "name": "register",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "commitmentId",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "components": [
+          {
+            "internalType": "bytes32",
+            "name": "offchainId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "sponsorProjectId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "upstreamProjectId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "downstreamProjectId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "address",
+            "name": "token",
+            "type": "address"
+          },
+          {
+            "internalType": "address",
+            "name": "recipient",
+            "type": "address"
+          },
+          {
+            "internalType": "uint256",
+            "name": "amount",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint64",
+            "name": "settlementWindow",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint8",
+            "name": "requiredApprovals",
+            "type": "uint8"
+          },
+          {
+            "internalType": "address[]",
+            "name": "approvers",
+            "type": "address[]"
+          },
+          {
+            "internalType": "uint256",
+            "name": "parentId",
+            "type": "uint256"
+          }
+        ],
+        "internalType": "struct CommitmentRegistry.RegisterParams",
+        "name": "p",
+        "type": "tuple"
+      },
+      {
+        "components": [
+          {
+            "internalType": "uint256",
+            "name": "amount",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint64",
+            "name": "settlementWindow",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint8",
+            "name": "requiredApprovals",
+            "type": "uint8"
+          }
+        ],
+        "internalType": "struct CommitmentRegistry.MilestoneParams[]",
+        "name": "milestones",
+        "type": "tuple[]"
+      },
+      {
+        "internalType": "uint256",
+        "name": "parentMilestone",
+        "type": "uint256"
+      }
+    ],
+    "name": "registerWithMilestones",
     "outputs": [
       {
         "internalType": "uint256",
@@ -1316,6 +1778,27 @@ export const EscrowManagerAbi = [
     "type": "error"
   },
   {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "commitmentId",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "held",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "required",
+        "type": "uint256"
+      }
+    ],
+    "name": "InsufficientEscrow",
+    "type": "error"
+  },
+  {
     "inputs": [],
     "name": "InvalidMigrationRef",
     "type": "error"
@@ -1334,6 +1817,27 @@ export const EscrowManagerAbi = [
       }
     ],
     "name": "InvalidSignature",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "commitmentId",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "milestoneIndex",
+        "type": "uint256"
+      },
+      {
+        "internalType": "enum ICommitmentRegistry.MilestoneStatus",
+        "name": "status",
+        "type": "uint8"
+      }
+    ],
+    "name": "MilestoneNotOpen",
     "type": "error"
   },
   {
@@ -1366,27 +1870,6 @@ export const EscrowManagerAbi = [
       }
     ],
     "name": "NotCommitmentOwner",
-    "type": "error"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "uint256",
-        "name": "commitmentId",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256",
-        "name": "held",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256",
-        "name": "required",
-        "type": "uint256"
-      }
-    ],
-    "name": "NotFullyFunded",
     "type": "error"
   },
   {
@@ -1646,6 +2129,12 @@ export const EscrowManagerAbi = [
       },
       {
         "indexed": false,
+        "internalType": "uint256",
+        "name": "milestoneIndex",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
         "internalType": "address",
         "name": "token",
         "type": "address"
@@ -1664,6 +2153,31 @@ export const EscrowManagerAbi = [
       }
     ],
     "name": "FundsReleased",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "uint256",
+        "name": "commitmentId",
+        "type": "uint256"
+      },
+      {
+        "indexed": true,
+        "internalType": "uint256",
+        "name": "milestoneIndex",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "amount",
+        "type": "uint256"
+      }
+    ],
+    "name": "MilestoneRefunded",
     "type": "event"
   },
   {
@@ -2016,6 +2530,40 @@ export const EscrowManagerAbi = [
     "type": "function"
   },
   {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "commitmentId",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "milestoneIndex",
+        "type": "uint256"
+      }
+    ],
+    "name": "milestoneAccountOf",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "released",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "refunded",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "refundable",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
     "inputs": [],
     "name": "pause",
     "outputs": [],
@@ -2069,6 +2617,11 @@ export const EscrowManagerAbi = [
         "type": "uint256"
       },
       {
+        "internalType": "uint256",
+        "name": "milestoneIndex",
+        "type": "uint256"
+      },
+      {
         "internalType": "bytes32",
         "name": "migrationRef",
         "type": "bytes32"
@@ -2099,6 +2652,11 @@ export const EscrowManagerAbi = [
       {
         "internalType": "uint256",
         "name": "commitmentId",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "milestoneIndex",
         "type": "uint256"
       },
       {
