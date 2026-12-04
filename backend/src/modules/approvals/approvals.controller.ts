@@ -26,6 +26,12 @@ export class ApprovalsController {
     return this.approvals.review(id, body, user);
   }
 
+  /** Whether the caller may review this migration now, and why not. */
+  @Get('eligibility')
+  eligibility(@CurrentUser() user: AuthUser, @IdParam() id: string) {
+    return this.approvals.eligibility(id, user);
+  }
+
   @Get()
   list(@IdParam() id: string) {
     return this.approvals.list(id);

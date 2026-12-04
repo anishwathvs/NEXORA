@@ -59,6 +59,8 @@ enum EventType {
   BREAKING_CHANGE
   SECURITY_ADVISORY
   DEPRECATION
+  /// The upstream project's maintainers have stopped maintaining it.
+  MAINTAINER_ABANDONMENT
   /// Emitted by the Chain Reaction Engine when a downstream migration has a
   /// confirmed execution; lets that project's own dependents react.
   MIGRATION_COMPLETED
@@ -290,6 +292,8 @@ model Commitment {
   requireMajorVersionBump Boolean   @default(false)
   requiredApprovals       Int       @default(1)
   deadlineDays            Int
+  /// IF the escrow must be fully funded (confirmed on-chain) to trigger.
+  requireFullFunding      Boolean   @default(false)
 
   // THEN — the economic action
   actionType       CommitmentActionType @default(FUND_MIGRATION)

@@ -10,6 +10,7 @@ const INCIDENT_TYPES = [
   'BREAKING_CHANGE',
   'SECURITY_ADVISORY',
   'DEPRECATION',
+  'MAINTAINER_ABANDONMENT',
 ] as const;
 const OPEN_STATUSES = [
   'ACTIVE',
@@ -32,6 +33,19 @@ export class RiskService {
     config: ConfigService<EnvironmentVariables, true>,
   ) {
     this.windowDays = config.get('RISK_EVENT_WINDOW_DAYS', { infer: true });
+  }
+
+  async assessMany(projectIds: string[]) {
+    const existing = await this.prisma.client.project.findMany({
+      where: { id: { in: projectIds } },
+      select: { id: true },
+    });
+    const items = [];
+    for (const { id } of existing) {
+      const a = await this.assess(id);
+      items.push({ projectId: id, score: a.score, level: a.level, assessedAt: a.assessedAt });
+    }
+    return { items };
   }
 
   async assess(projectId: string) {

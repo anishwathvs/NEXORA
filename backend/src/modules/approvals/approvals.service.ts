@@ -69,6 +69,31 @@ export class ApprovalsService {
     );
   }
 
+  /**
+   * Read-only check used by the UI to decide whether to show review actions.
+   * The POST endpoint enforces the same rules independently.
+   */
+  async eligibility(migrationPrId: string, user: AuthUser) {
+    const migration = await this.migrations.getRaw(migrationPrId);
+    const commitment = await this.commitments.getRaw(migration.commitmentId);
+    try {
+      const asProjectId = await this.authorizeReviewer(migration, commitment, user);
+      if (migration.reviewStatus !== 'PENDING_REVIEW' || commitment.status !== 'MIGRATION_SUBMITTED') {
+        return {
+          canReview: false,
+          asProjectId,
+          reason: `Migration is ${migration.reviewStatus} and commitment is ${commitment.status}; it is not open for review`,
+        };
+      }
+      return { canReview: true, asProjectId, reason: null };
+    } catch (error) {
+      if (error instanceof ForbiddenException) {
+        return { canReview: false, asProjectId: null, reason: error.message };
+      }
+      throw error;
+    }
+  }
+
   async review(migrationPrId: string, dto: ReviewDto, user: AuthUser) {
     const migration = await this.migrations.getRaw(migrationPrId);
     const commitment = await this.commitments.getRaw(migration.commitmentId);

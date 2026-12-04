@@ -21,7 +21,7 @@ Project ─< Commitment (sponsor / upstream / downstream) ─┬─< EscrowRecor
 | `Project` | Open-source project registered by GitHub URL | unique `githubFullName`; unique (`ecosystem`, `packageName`); `status` ACTIVE/ARCHIVED |
 | `Maintainer` | Project membership with `role` OWNER/MAINTAINER | unique (`projectId`, `userId`) |
 | `Dependency` | Edge: downstream depends on upstream | unique (`upstream`, `downstream`); CHECK no self-edge; cycles rejected in the service |
-| `Commitment` | WHEN (`triggerEventType`) / IF (`minSeverity`, `requireMajorVersionBump`, `requiredApprovals`, `deadlineDays`) / THEN (`actionType`, `amount`, `tokenSymbol`, recipient). `status`, `fundingStatus`, `fundedAmount`, lifecycle timestamps | FK to the `Dependency` it covers; CHECKs: amount > 0, approvals 1–10, deadline 1–365 days, upstream ≠ downstream |
+| `Commitment` | WHEN (`triggerEventType`) / IF (`minSeverity`, `requireMajorVersionBump`, `requireFullFunding`, `requiredApprovals`, `deadlineDays`) / THEN (`actionType`, `amount`, `tokenSymbol`, recipient). `status`, `fundingStatus`, `fundedAmount`, lifecycle timestamps | FK to the `Dependency` it covers; CHECKs: amount > 0, approvals 1–10, deadline 1–365 days, upstream ≠ downstream |
 | `EscrowRecord` | Deposit/release/refund ledger with `txHash`, `chainId`, status | unique `txHash`; CHECK amount > 0 |
 | `Event` | Upstream event; `status` RECEIVED → PROCESSING → PROCESSED/FAILED; `impactSummary` JSON | unique `fingerprint` (duplicate rejection) |
 | `MigrationPR` | GitHub PR evidence with metadata, `reviewStatus`, `metadataStatus` | unique (`commitmentId`, `prUrl`) |

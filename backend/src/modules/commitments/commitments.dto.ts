@@ -10,6 +10,7 @@ export const eventTypeSchema = z.enum([
   'BREAKING_CHANGE',
   'SECURITY_ADVISORY',
   'DEPRECATION',
+  'MAINTAINER_ABANDONMENT',
   'MIGRATION_COMPLETED',
 ]);
 export const severitySchema = z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']);
@@ -35,6 +36,21 @@ const conditionsSchema = z
     requireMajorVersionBump: z.boolean().default(false),
     requiredApprovals: z.number().int().min(1).max(10).default(1),
     deadlineDays: z.number().int().min(1).max(365),
+    requireFullFunding: z.boolean().default(false),
+  })
+  .strict();
+
+/**
+ * Partial IF for updates. Built without defaults: `.partial()` keeps zod
+ * defaults, which would silently reset fields the client did not send.
+ */
+const conditionsUpdateSchema = z
+  .object({
+    minSeverity: severitySchema.nullable().optional(),
+    requireMajorVersionBump: z.boolean().optional(),
+    requiredApprovals: z.number().int().min(1).max(10).optional(),
+    deadlineDays: z.number().int().min(1).max(365).optional(),
+    requireFullFunding: z.boolean().optional(),
   })
   .strict();
 
@@ -72,7 +88,7 @@ export const updateCommitmentSchema = z
     title: z.string().trim().min(3).max(140).optional(),
     description: z.string().trim().max(2000).nullable().optional(),
     trigger: triggerSchema.optional(),
-    conditions: conditionsSchema.partial().optional(),
+    conditions: conditionsUpdateSchema.optional(),
     action: actionSchema.partial().optional(),
   })
   .strict()
@@ -83,5 +99,13 @@ export const listCommitmentsSchema = paginationSchema.extend({
   projectId: z.uuid().optional(),
   role: z.enum(['sponsor', 'upstream', 'downstream', 'any']).default('any'),
   status: commitmentStatusSchema.optional(),
+  fundingStatus: z
+    .enum(['UNFUNDED', 'PARTIALLY_FUNDED', 'FUNDED', 'RELEASED', 'REFUNDED'])
+    .optional(),
+  /** Only commitments touching a project the caller maintains. */
+  mine: z
+    .enum(['true', 'false'])
+    .transform((v) => v === 'true')
+    .default(false),
 });
 export type ListCommitmentsDto = z.infer<typeof listCommitmentsSchema>;

@@ -11,6 +11,7 @@ import { NotificationsModule } from './notifications/notifications.module.js';
 import { ApprovalsModule } from './approvals/approvals.module.js';
 import { ExecutionsModule } from './executions/executions.module.js';
 import { BlockchainModule } from './blockchain/blockchain.module.js';
+import { OverviewModule } from './overview/overview.module.js';
 import { ChainReactionModule } from './chain-reaction/chain-reaction.module.js';
 
 /**
@@ -33,4 +34,5 @@ export const FEATURE_MODULES = [
   BlockchainModule,
   ChainReactionModule,
   NotificationsModule,
+  OverviewModule,
 ];

@@ -96,6 +96,19 @@ describe('evaluateCommitment', () => {
   });
 });
 
+describe('full-funding condition', () => {
+  it('requires confirmed full funding only when the commitment asks for it', () => {
+    const strict = { ...commitment, requireFullFunding: true };
+    for (const fundingStatus of ['UNFUNDED', 'PARTIALLY_FUNDED'] as const) {
+      const r = evaluateCommitment({ ...strict, fundingStatus }, event);
+      expect(r.eligible).toBe(false);
+      expect(r.checks.at(-1)).toMatchObject({ condition: 'fullFunding', passed: false });
+    }
+    expect(evaluateCommitment({ ...strict, fundingStatus: 'FUNDED' }, event).eligible).toBe(true);
+    expect(evaluateCommitment({ ...commitment, fundingStatus: 'UNFUNDED' }, event).eligible).toBe(true);
+  });
+});
+
 describe('version parsing', () => {
   it('parses common version formats', () => {
     expect(parseMajorVersion('v3.1.0')).toBe(3);

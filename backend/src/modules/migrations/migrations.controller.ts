@@ -19,6 +19,10 @@ const listSchema = paginationSchema.extend({
   reviewStatus: z
     .enum(['PENDING_REVIEW', 'CHANGES_REQUESTED', 'APPROVED', 'REJECTED'])
     .optional(),
+  /** Submissions the caller may review now (backend reviewer rules). */
+  reviewable: z.enum(['true', 'false']).transform((v) => v === 'true').default(false),
+  /** Submissions by the caller or for projects the caller maintains. */
+  mine: z.enum(['true', 'false']).transform((v) => v === 'true').default(false),
 });
 
 @Controller()
@@ -36,8 +40,11 @@ export class MigrationsController {
   }
 
   @Get('migrations')
-  list(@Query({ schema: listSchema }) query: z.infer<typeof listSchema>) {
-    return this.migrations.list(query);
+  list(
+    @Query({ schema: listSchema }) query: z.infer<typeof listSchema>,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.migrations.list(query, user);
   }
 
   @Get('migrations/:id')

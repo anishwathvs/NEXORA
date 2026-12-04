@@ -31,13 +31,17 @@ server with a clear error.
 | `NODE_ENV` | no | `development` | `development`, `test` or `production` |
 | `PORT` | no | `4000` | HTTP port |
 | `API_PREFIX` | no | `api` | Global route prefix |
-| `CORS_ORIGINS` | no | `http://localhost:5173` | Comma-separated allowed origins |
+| `CORS_ORIGINS` | no | `http://localhost:5173` | Comma-separated exact origins (no wildcards, no paths) |
 | `DATABASE_URL` | for DB access | — | `postgresql://USER:PASSWORD@HOST:PORT/DB?schema=public` |
 | `TEST_DATABASE_URL` | for e2e tests | — | Disposable database for e2e suites (name must contain `test`; it is truncated) |
 | `JWT_SECRET` | **yes** | — | Access-token signing secret, ≥ 32 characters |
 | `JWT_EXPIRES_IN_SECONDS` | no | `43200` | Access-token lifetime |
 | `AUTH_NONCE_TTL_SECONDS` | no | `300` | Lifetime of a wallet sign-in challenge |
-| `ADMIN_WALLET_ADDRESSES` | no | — | Comma-separated wallets granted the `ADMIN` role on sign-in |
+| `ADMIN_WALLET_ADDRESSES` | no | — | Comma-separated wallets granted the `ADMIN` role on sign-in (the only way to become admin) |
+| `AUTH_URI` | no | first `CORS_ORIGINS` entry | URI written into the sign-in message |
+| `AUTH_DOMAIN` | no | host of `AUTH_URI` | Domain written into the sign-in message; wallets show it to the user |
+| `AUTH_RATE_LIMIT_PER_MINUTE` | no | `20` | Requests per client IP per minute to `/auth/nonce` and `/auth/verify` |
+| `TRUST_PROXY` | no | `false` | `true` only behind one trusted reverse proxy, so rate limits use the forwarded client IP |
 | `GITHUB_API_URL` | no | `https://api.github.com` | GitHub REST API base URL |
 | `GITHUB_TOKEN` | no | — | GitHub token (rate limits, private repositories) |
 | `GITHUB_TIMEOUT_MS` | no | `5000` | Timeout for GitHub API calls |

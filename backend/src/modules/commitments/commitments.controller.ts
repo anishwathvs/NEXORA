@@ -47,8 +47,11 @@ export class CommitmentsController {
   }
 
   @Get()
-  list(@Query({ schema: listCommitmentsSchema }) query: ListCommitmentsDto) {
-    return this.commitments.list(query);
+  list(
+    @Query({ schema: listCommitmentsSchema }) query: ListCommitmentsDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.commitments.list(query, user);
   }
 
   /** Admin maintenance: expire triggered commitments past their deadline. */

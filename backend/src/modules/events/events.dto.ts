@@ -11,6 +11,7 @@ export const registerEventSchema = z
       'BREAKING_CHANGE',
       'SECURITY_ADVISORY',
       'DEPRECATION',
+      'MAINTAINER_ABANDONMENT',
     ]),
     severity: severitySchema,
     title: z.string().trim().min(3).max(200),
@@ -44,6 +45,7 @@ export const listEventsSchema = paginationSchema.extend({
       'BREAKING_CHANGE',
       'SECURITY_ADVISORY',
       'DEPRECATION',
+      'MAINTAINER_ABANDONMENT',
       'MIGRATION_COMPLETED',
     ])
     .optional(),

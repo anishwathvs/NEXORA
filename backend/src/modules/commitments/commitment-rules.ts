@@ -2,6 +2,7 @@ import { ConflictException } from '@nestjs/common';
 import type {
   CommitmentStatus,
   EventType,
+  FundingStatus,
   Severity,
 } from '../../generated/prisma/client.js';
 
@@ -76,11 +77,18 @@ export interface MatchableCommitment {
   triggerEventType: EventType;
   minSeverity: Severity | null;
   requireMajorVersionBump: boolean;
+  requireFullFunding?: boolean;
+  fundingStatus?: FundingStatus;
 }
 
 export interface ConditionCheck {
   condition:
-    'status' | 'upstream' | 'eventType' | 'minSeverity' | 'majorVersionBump';
+    | 'status'
+    | 'upstream'
+    | 'eventType'
+    | 'minSeverity'
+    | 'majorVersionBump'
+    | 'fullFunding';
   passed: boolean;
   detail: string;
 }
@@ -165,6 +173,19 @@ export function evaluateCommitment(
     });
   }
 
+  if (commitment.requireFullFunding) {
+    // Only on-chain confirmed deposits move fundingStatus to FUNDED.
+    const funding = commitment.fundingStatus ?? 'UNFUNDED';
+    checks.push({
+      condition: 'fullFunding',
+      passed: funding === 'FUNDED',
+      detail:
+        funding === 'FUNDED'
+          ? 'IF fully funded; escrow is confirmed as fully funded'
+          : `IF fully funded; escrow funding is ${funding}`,
+    });
+  }
+
   return { eligible: checks.every((c) => c.passed), checks };
 }
 
@@ -179,6 +200,7 @@ export interface CommitmentTerms {
   requireMajorVersionBump: boolean;
   requiredApprovals: number;
   deadlineDays: number;
+  requireFullFunding?: boolean;
 }
 
 const VERSIONED_EVENTS: readonly EventType[] = ['RELEASE', 'BREAKING_CHANGE'];
@@ -226,6 +248,7 @@ export function describeCommitment(c: {
   requireMajorVersionBump: boolean;
   requiredApprovals: number;
   deadlineDays: number;
+  requireFullFunding?: boolean;
   amount: { toString(): string };
   tokenSymbol: string;
   upstreamName: string;
@@ -234,6 +257,7 @@ export function describeCommitment(c: {
   const conditions = [
     c.minSeverity ? `severity ≥ ${c.minSeverity}` : null,
     c.requireMajorVersionBump ? 'it is a major version bump' : null,
+    c.requireFullFunding ? 'the escrow is fully funded' : null,
     `${c.downstreamName} submits a migration PR within ${c.deadlineDays} day(s)`,
     `${c.requiredApprovals} authorised maintainer approval(s)`,
   ].filter(Boolean);

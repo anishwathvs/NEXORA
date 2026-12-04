@@ -1,4 +1,4 @@
-# REST API (Phase 2)
+# REST API
 
 Base URL: `http://localhost:4000/api`. Every route except `GET /health`,
 `POST /auth/nonce` and `POST /auth/verify` requires `Authorization: Bearer <token>`.
@@ -11,13 +11,17 @@ Conventions
 - Lists accept `skip` (default 0) and `take` (1–100, default 25) and return
   `{ items, total, skip, take }`.
 - Amounts are decimal strings (up to 18 decimals); block numbers are strings.
+- `POST /auth/nonce` and `POST /auth/verify` are rate limited per client IP
+  (`AUTH_RATE_LIMIT_PER_MINUTE`, default 20) and answer `429` beyond it.
+- CORS allows only the exact origins in `CORS_ORIGINS`, methods
+  `GET POST PATCH DELETE` and headers `Content-Type`, `Authorization`.
 
 ## Authentication & users
 
 | Method | Path | Access | Description |
 | --- | --- | --- | --- |
-| POST | `/auth/nonce` | public | `{ walletAddress }` → one-time `{ nonce, message, expiresAt }` |
-| POST | `/auth/verify` | public | `{ walletAddress, nonce, signature }` (EIP-191 signature of `message`) → `{ accessToken, user }` |
+| POST | `/auth/nonce` | public | `{ walletAddress }` → one-time `{ nonce, message, expiresAt, domain, chainId }`. The message follows EIP-4361 and is bound to `AUTH_DOMAIN`/`AUTH_URI`. At most 5 open challenges per wallet |
+| POST | `/auth/verify` | public | `{ walletAddress, nonce, signature }` (EIP-191 signature of `message`) → `{ accessToken, tokenType, expiresAt, user }`. Unknown fields (e.g. `role`) → 400; a browser `Origin` not in `CORS_ORIGINS` → 403 |
 | GET | `/auth/me` | user | Current user with maintainerships |
 | GET / PATCH | `/users/me` | user | Profile (`displayName`, `githubUsername`, `email`) |
 | GET | `/users/:id` | user | Public profile |
@@ -54,7 +58,7 @@ Conventions
   "title": "Fund app migration to core v2",
   "sponsorProjectId": "…", "upstreamProjectId": "…", "downstreamProjectId": "…",
   "trigger":    { "eventType": "BREAKING_CHANGE" },
-  "conditions": { "minSeverity": "HIGH", "requireMajorVersionBump": true, "requiredApprovals": 2, "deadlineDays": 30 },
+  "conditions": { "minSeverity": "HIGH", "requireMajorVersionBump": true, "requiredApprovals": 2, "deadlineDays": 30, "requireFullFunding": false },
   "action":     { "type": "FUND_MIGRATION", "amount": "1000", "tokenSymbol": "USDC", "recipientAddress": "0x…" }
 }
 ```
@@ -63,7 +67,7 @@ Conventions
 | --- | --- | --- | --- |
 | POST | `/commitments/validate` | user | Dry run → `{ valid, errors, warnings, dependencyId, summary }` |
 | POST | `/commitments` | sponsor maintainer | Create as `DRAFT` (requires a direct dependency upstream→downstream) |
-| GET | `/commitments` | user | `projectId`, `role=sponsor\|upstream\|downstream\|any`, `status` |
+| GET | `/commitments` | user | `projectId`, `role=sponsor\|upstream\|downstream\|any`, `status`, `fundingStatus`, `mine=true` (commitments touching projects the caller maintains) |
 | GET | `/commitments/:id` | user | With escrow records, migrations, approvals, executions and a rendered `summary` |
 | PATCH | `/commitments/:id` | sponsor maintainer | `DRAFT` only |
 | POST | `/commitments/:id/activate` | sponsor maintainer | `DRAFT → ACTIVE` |
@@ -81,7 +85,7 @@ MIGRATION_SUBMITTED → EXPIRED`; `DRAFT / ACTIVE → CANCELLED`.
 
 | Method | Path | Access | Description |
 | --- | --- | --- | --- |
-| POST | `/events` | maintainer of `projectId` | Register `RELEASE`, `BREAKING_CHANGE`, `SECURITY_ADVISORY` or `DEPRECATION`; duplicates (same `externalId`, else `version`, else title) → 409 with `existingEventId`. `process: true` processes immediately |
+| POST | `/events` | maintainer of `projectId` | Register `RELEASE`, `BREAKING_CHANGE`, `SECURITY_ADVISORY`, `DEPRECATION` or `MAINTAINER_ABANDONMENT`; duplicates (same `externalId`, else `version`, else title) → 409 with `existingEventId`. `process: true` processes immediately |
 | GET | `/events` | user | `projectId`, `type`, `status` |
 | GET | `/events/:id` | user | With `impactSummary` and triggered commitments |
 | POST | `/events/:id/process` | maintainer | Runs once: affected downstream projects (transitive), condition checks for every ACTIVE commitment, triggers eligible ones. Re-processing → 409 |
@@ -91,11 +95,12 @@ MIGRATION_SUBMITTED → EXPIRED`; `DRAFT / ACTIVE → CANCELLED`.
 | Method | Path | Access | Description |
 | --- | --- | --- | --- |
 | POST | `/commitments/:id/migrations` | downstream maintainer | `{ prUrl, title?, notes? }`; PR must be in the downstream repository; commitment must be `TRIGGERED` and within its deadline. Stores GitHub PR metadata (state, merged, head SHA, author, review counts) or `metadataStatus: UNAVAILABLE` |
-| GET | `/migrations` | user | `commitmentId`, `projectId`, `reviewStatus` |
+| GET | `/migrations` | user | `commitmentId`, `projectId`, `reviewStatus`, `reviewable=true` (open submissions the caller may review), `mine=true` (submitted by the caller or for projects they maintain). Items include a commitment summary and approval count |
 | GET | `/migrations/:id` | user | With approvals |
 | POST | `/migrations/:id/refresh-metadata` | involved maintainer | Re-fetch PR metadata |
 | POST | `/migrations/:id/approvals` | upstream or sponsor maintainer | `{ decision: APPROVE \| REQUEST_CHANGES \| REJECT, comment? }`. Not allowed: the submitter, downstream maintainers, admins without maintainership. Reaching `requiredApprovals` approves the commitment and creates a `PENDING` execution |
 | GET | `/migrations/:id/approvals` | user | |
+| GET | `/migrations/:id/approvals/eligibility` | user | `{ canReview, asProjectId, reason }` using the same rules as the POST |
 
 ## Escrow & executions
 
@@ -116,6 +121,8 @@ blockchain integration, so no client can claim an on-chain confirmation.
 
 | Method | Path | Access | Description |
 | --- | --- | --- | --- |
+| GET | `/overview` | user | Dashboard counts from stored records: projects, dependencies, commitments by status and funding status, events, executions, migrations by review status, escrow committed vs confirmed per token, unread notifications |
+| GET | `/risk/projects?ids=a,b` | user | Batch Risk Radar (≤ 50 ids) → `{ items: [{ projectId, score, level, assessedAt }] }`, same scores as the single endpoint |
 | GET | `/projects/:id/risk` | user | Score 0–100, level, and five factors (active incidents 35, commitment coverage 25, escrow funding 20, deadline pressure 10, dependency exposure 10), each with value, contribution, explanation and evidence IDs |
 | POST | `/simulations/incidents` | user | What-If Simulator `{ projectId, eventType, severity, version?, previousVersion?, maxDepth?, includeCascade? }` → affected projects, eligible commitments by stage (incl. chain-reaction cascade), funding gaps per token. Runs in a `READ ONLY` transaction |
 

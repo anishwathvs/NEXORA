@@ -74,6 +74,7 @@ export class CommitmentsService {
       requireMajorVersionBump: dto.conditions.requireMajorVersionBump,
       requiredApprovals: dto.conditions.requiredApprovals,
       deadlineDays: dto.conditions.deadlineDays,
+      requireFullFunding: dto.conditions.requireFullFunding,
     });
     const warnings: string[] = [];
 
@@ -178,6 +179,7 @@ export class CommitmentsService {
               requireMajorVersionBump: dto.conditions.requireMajorVersionBump,
               requiredApprovals: dto.conditions.requiredApprovals,
               deadlineDays: dto.conditions.deadlineDays,
+              requireFullFunding: dto.conditions.requireFullFunding,
               amount: dto.action.amount,
               tokenSymbol: dto.action.tokenSymbol,
               upstreamName: upstream.name,
@@ -238,6 +240,7 @@ export class CommitmentsService {
           requireMajorVersionBump: dto.conditions.requireMajorVersionBump,
           requiredApprovals: dto.conditions.requiredApprovals,
           deadlineDays: dto.conditions.deadlineDays,
+          requireFullFunding: dto.conditions.requireFullFunding,
           actionType: dto.action.type,
           amount: dto.action.amount,
           tokenSymbol: dto.action.tokenSymbol,
@@ -292,6 +295,8 @@ export class CommitmentsService {
         requiredApprovals:
           dto.conditions?.requiredApprovals ?? current.requiredApprovals,
         deadlineDays: dto.conditions?.deadlineDays ?? current.deadlineDays,
+        requireFullFunding:
+          dto.conditions?.requireFullFunding ?? current.requireFullFunding,
       },
       action: {
         type: dto.action?.type ?? current.actionType,
@@ -321,6 +326,7 @@ export class CommitmentsService {
           requireMajorVersionBump: merged.conditions.requireMajorVersionBump,
           requiredApprovals: merged.conditions.requiredApprovals,
           deadlineDays: merged.conditions.deadlineDays,
+          requireFullFunding: merged.conditions.requireFullFunding,
           amount: merged.action.amount,
           tokenSymbol: merged.action.tokenSymbol,
           tokenAddress: merged.action.tokenAddress ?? null,
@@ -342,9 +348,27 @@ export class CommitmentsService {
     });
   }
 
-  async list(query: ListCommitmentsDto): Promise<Page<unknown>> {
+  async list(query: ListCommitmentsDto, user: AuthUser): Promise<Page<unknown>> {
+    let mine: Prisma.CommitmentWhereInput = {};
+    if (query.mine) {
+      const projectIds = (
+        await this.prisma.client.maintainer.findMany({
+          where: { userId: user.id },
+          select: { projectId: true },
+        })
+      ).map((m) => m.projectId);
+      mine = {
+        OR: [
+          { sponsorProjectId: { in: projectIds } },
+          { upstreamProjectId: { in: projectIds } },
+          { downstreamProjectId: { in: projectIds } },
+        ],
+      };
+    }
     const where: Prisma.CommitmentWhereInput = {
+      AND: [mine],
       ...(query.status ? { status: query.status } : {}),
+      ...(query.fundingStatus ? { fundingStatus: query.fundingStatus } : {}),
       ...(query.projectId
         ? query.role === 'sponsor'
           ? { sponsorProjectId: query.projectId }

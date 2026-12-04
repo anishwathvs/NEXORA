@@ -253,21 +253,52 @@ export class MigrationsService {
     projectId?: string;
     reviewStatus?:
       'PENDING_REVIEW' | 'CHANGES_REQUESTED' | 'APPROVED' | 'REJECTED';
+    reviewable?: boolean;
+    mine?: boolean;
     skip: number;
     take: number;
-  }): Promise<Page<unknown>> {
+  }, user: AuthUser): Promise<Page<unknown>> {
+    const db = this.prisma.client;
+    const filters: Prisma.MigrationPRWhereInput[] = [];
+    if (query.reviewable || query.mine) {
+      const maintained = (
+        await db.maintainer.findMany({ where: { userId: user.id }, select: { projectId: true } })
+      ).map((m) => m.projectId);
+      if (query.reviewable) {
+        // Mirrors ApprovalsService.authorizeReviewer: upstream or sponsor
+        // maintainers who are not downstream maintainers or the submitter.
+        filters.push({
+          reviewStatus: 'PENDING_REVIEW',
+          submittedById: { not: user.id },
+          commitment: {
+            status: 'MIGRATION_SUBMITTED',
+            downstreamProjectId: { notIn: maintained },
+            OR: [{ upstreamProjectId: { in: maintained } }, { sponsorProjectId: { in: maintained } }],
+          },
+        });
+      }
+      if (query.mine) {
+        filters.push({ OR: [{ submittedById: user.id }, { projectId: { in: maintained } }] });
+      }
+    }
     const where: Prisma.MigrationPRWhereInput = {
+      AND: filters,
       ...(query.commitmentId ? { commitmentId: query.commitmentId } : {}),
       ...(query.projectId ? { projectId: query.projectId } : {}),
       ...(query.reviewStatus ? { reviewStatus: query.reviewStatus } : {}),
     };
-    const db = this.prisma.client;
     const [items, total] = await db.$transaction([
       db.migrationPR.findMany({
         where,
         orderBy: { createdAt: 'desc' },
         skip: query.skip,
         take: query.take,
+        include: {
+          commitment: {
+            select: { id: true, title: true, status: true, requiredApprovals: true, deadlineAt: true },
+          },
+          _count: { select: { approvals: true } },
+        },
       }),
       db.migrationPR.count({ where }),
     ]);
