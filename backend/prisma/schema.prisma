@@ -1,0 +1,17 @@
+// NEXORA — Prisma schema
+//
+// Connection settings live in ../prisma.config.ts (Prisma 7+), which reads
+// DATABASE_URL from the environment. Domain models (projects, dependencies,
+// commitments, escrows, events, migrations, approvals, executions) are added
+// in later phases together with their migrations.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}

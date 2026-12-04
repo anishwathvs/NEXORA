@@ -1,0 +1,11 @@
+node_modules/
+# Hardhat build output
+artifacts/
+cache/
+types/
+coverage/
+# Ignition deployment journals for local networks
+ignition/deployments/chain-31337/
+.env
+.env.*
+!.env.example
