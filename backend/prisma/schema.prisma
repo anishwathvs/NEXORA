@@ -1,9 +1,12 @@
 // NEXORA — Prisma schema
 //
 // Connection settings live in ../prisma.config.ts (Prisma 7+), which reads
-// DATABASE_URL from the environment. Domain models (projects, dependencies,
-// commitments, escrows, events, migrations, approvals, executions) are added
-// in later phases together with their migrations.
+// DATABASE_URL from the environment.
+//
+// Monetary amounts are Decimal(38, 18) and are exchanged with clients as
+// strings to avoid floating-point loss. Wallet addresses are stored
+// lower-cased. CHECK constraints that Prisma cannot express are added in the
+// migration SQL (see prisma/migrations).
 
 generator client {
   provider            = "prisma-client"
@@ -14,4 +17,489 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+// ─── Enums ──────────────────────────────────────────────────────────────────
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum ProjectStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum Ecosystem {
+  NPM
+  PYPI
+  MAVEN
+  CARGO
+  GO
+  RUBYGEMS
+  NUGET
+  OTHER
+}
+
+enum MaintainerRole {
+  OWNER
+  MAINTAINER
+}
+
+enum DependencyType {
+  RUNTIME
+  DEVELOPMENT
+  PEER
+  BUILD
+}
+
+enum EventType {
+  RELEASE
+  BREAKING_CHANGE
+  SECURITY_ADVISORY
+  DEPRECATION
+  /// Emitted by the Chain Reaction Engine when a downstream migration has a
+  /// confirmed execution; lets that project's own dependents react.
+  MIGRATION_COMPLETED
+}
+
+enum Severity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum EventSource {
+  MANUAL
+  GITHUB
+  CHAIN_REACTION
+}
+
+enum EventStatus {
+  RECEIVED
+  PROCESSING
+  PROCESSED
+  FAILED
+}
+
+enum CommitmentStatus {
+  DRAFT
+  ACTIVE
+  TRIGGERED
+  MIGRATION_SUBMITTED
+  APPROVED
+  EXECUTING
+  EXECUTED
+  EXPIRED
+  CANCELLED
+}
+
+enum CommitmentActionType {
+  /// Pay the downstream project for completing the migration.
+  FUND_MIGRATION
+}
+
+enum FundingStatus {
+  UNFUNDED
+  PARTIALLY_FUNDED
+  FUNDED
+  RELEASED
+  REFUNDED
+}
+
+enum EscrowRecordType {
+  DEPOSIT
+  RELEASE
+  REFUND
+}
+
+enum EscrowRecordStatus {
+  PENDING_CONFIRMATION
+  CONFIRMED
+  FAILED
+}
+
+enum PrReviewStatus {
+  PENDING_REVIEW
+  CHANGES_REQUESTED
+  APPROVED
+  REJECTED
+}
+
+enum PrMetadataStatus {
+  NOT_FETCHED
+  FETCHED
+  UNAVAILABLE
+}
+
+enum ApprovalDecision {
+  APPROVE
+  REQUEST_CHANGES
+  REJECT
+}
+
+enum ExecutionStatus {
+  /// Approved off-chain, awaiting on-chain settlement.
+  PENDING
+  SUBMITTED
+  CONFIRMED
+  FAILED
+}
+
+enum NotificationType {
+  EVENT_AFFECTS_PROJECT
+  COMMITMENT_TRIGGERED
+  MIGRATION_SUBMITTED
+  MIGRATION_REVIEWED
+  COMMITMENT_APPROVED
+  EXECUTION_UPDATED
+  MAINTAINER_ADDED
+}
+
+// ─── Identity ───────────────────────────────────────────────────────────────
+
+model User {
+  id             String    @id @default(uuid()) @db.Uuid
+  walletAddress  String    @unique @db.VarChar(42)
+  displayName    String?   @db.VarChar(80)
+  githubUsername String?   @unique @db.VarChar(39)
+  email          String?   @unique @db.VarChar(254)
+  role           UserRole  @default(USER)
+  lastLoginAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  ownedProjects       Project[]      @relation("ProjectOwner")
+  maintainerships     Maintainer[]   @relation("MaintainerUser")
+  maintainersAdded    Maintainer[]   @relation("MaintainerAddedBy")
+  dependenciesCreated Dependency[]
+  commitmentsCreated  Commitment[]
+  escrowRecords       EscrowRecord[]
+  eventsRegistered    Event[]
+  migrationsSubmitted MigrationPR[]
+  approvals           Approval[]
+  executionsTriggered Execution[]
+  notifications       Notification[]
+  auditLogs           AuditLog[]
+}
+
+/// One-time challenge for wallet sign-in (EIP-191 personal_sign).
+model AuthNonce {
+  id            String    @id @default(uuid()) @db.Uuid
+  walletAddress String    @db.VarChar(42)
+  nonce         String    @unique @db.VarChar(64)
+  message       String
+  expiresAt     DateTime
+  usedAt        DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([walletAddress, createdAt])
+}
+
+// ─── Projects & dependency graph ────────────────────────────────────────────
+
+model Project {
+  id             String        @id @default(uuid()) @db.Uuid
+  name           String        @db.VarChar(100)
+  description    String?       @db.VarChar(1000)
+  /// Normalised, lower-cased "owner/repo"; unique across the registry.
+  githubFullName String        @unique @db.VarChar(140)
+  githubOwner    String        @db.VarChar(39)
+  githubRepo     String        @db.VarChar(100)
+  repositoryUrl  String        @db.VarChar(300)
+  ecosystem      Ecosystem     @default(OTHER)
+  packageName    String?       @db.VarChar(214)
+  homepageUrl    String?       @db.VarChar(300)
+  payoutAddress  String?       @db.VarChar(42)
+  status         ProjectStatus @default(ACTIVE)
+  ownerId        String        @db.Uuid
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  owner                User          @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  maintainers          Maintainer[]
+  upstreamDependencies Dependency[]  @relation("DownstreamProject")
+  dependents           Dependency[]  @relation("UpstreamProject")
+  sponsoredCommitments Commitment[]  @relation("CommitmentSponsor")
+  upstreamCommitments  Commitment[]  @relation("CommitmentUpstream")
+  incomingCommitments  Commitment[]  @relation("CommitmentDownstream")
+  events               Event[]
+  migrations           MigrationPR[]
+  approvals            Approval[]
+
+  @@unique([ecosystem, packageName])
+  @@index([ownerId])
+  @@index([status])
+}
+
+model Maintainer {
+  id        String         @id @default(uuid()) @db.Uuid
+  projectId String         @db.Uuid
+  userId    String         @db.Uuid
+  role      MaintainerRole @default(MAINTAINER)
+  addedById String?        @db.Uuid
+  createdAt DateTime       @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation("MaintainerUser", fields: [userId], references: [id], onDelete: Cascade)
+  addedBy User?   @relation("MaintainerAddedBy", fields: [addedById], references: [id], onDelete: SetNull)
+
+  @@unique([projectId, userId])
+  @@index([userId])
+}
+
+/// Directed edge: `downstream` depends on `upstream`.
+model Dependency {
+  id                  String         @id @default(uuid()) @db.Uuid
+  upstreamProjectId   String         @db.Uuid
+  downstreamProjectId String         @db.Uuid
+  versionRange        String?        @db.VarChar(100)
+  dependencyType      DependencyType @default(RUNTIME)
+  createdById         String         @db.Uuid
+  createdAt           DateTime       @default(now())
+
+  upstreamProject   Project      @relation("UpstreamProject", fields: [upstreamProjectId], references: [id], onDelete: Cascade)
+  downstreamProject Project      @relation("DownstreamProject", fields: [downstreamProjectId], references: [id], onDelete: Cascade)
+  createdBy         User         @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  commitments       Commitment[]
+
+  @@unique([upstreamProjectId, downstreamProjectId])
+  @@index([downstreamProjectId])
+}
+
+// ─── Commitments (WHEN / IF / THEN) ─────────────────────────────────────────
+
+model Commitment {
+  id                  String           @id @default(uuid()) @db.Uuid
+  title               String           @db.VarChar(140)
+  description         String?          @db.VarChar(2000)
+  sponsorProjectId    String           @db.Uuid
+  upstreamProjectId   String           @db.Uuid
+  downstreamProjectId String           @db.Uuid
+  dependencyId        String           @db.Uuid
+  createdById         String           @db.Uuid
+  status              CommitmentStatus @default(DRAFT)
+
+  // WHEN — the upstream event that triggers the commitment
+  triggerEventType EventType
+
+  // IF — conditions evaluated against the event and the migration
+  minSeverity             Severity?
+  requireMajorVersionBump Boolean   @default(false)
+  requiredApprovals       Int       @default(1)
+  deadlineDays            Int
+
+  // THEN — the economic action
+  actionType       CommitmentActionType @default(FUND_MIGRATION)
+  amount           Decimal              @db.Decimal(38, 18)
+  tokenSymbol      String               @db.VarChar(16)
+  tokenAddress     String?              @db.VarChar(42)
+  recipientAddress String?              @db.VarChar(42)
+
+  fundingStatus FundingStatus @default(UNFUNDED)
+  fundedAmount  Decimal       @default(0) @db.Decimal(38, 18)
+
+  triggeredByEventId String?   @db.Uuid
+  activatedAt        DateTime?
+  triggeredAt        DateTime?
+  deadlineAt         DateTime?
+  approvedAt         DateTime?
+  executedAt         DateTime?
+  cancelledAt        DateTime?
+  expiredAt          DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  sponsorProject    Project        @relation("CommitmentSponsor", fields: [sponsorProjectId], references: [id], onDelete: Restrict)
+  upstreamProject   Project        @relation("CommitmentUpstream", fields: [upstreamProjectId], references: [id], onDelete: Restrict)
+  downstreamProject Project        @relation("CommitmentDownstream", fields: [downstreamProjectId], references: [id], onDelete: Restrict)
+  dependency        Dependency     @relation(fields: [dependencyId], references: [id], onDelete: Restrict)
+  createdBy         User           @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  triggeredByEvent  Event?         @relation("CommitmentTrigger", fields: [triggeredByEventId], references: [id], onDelete: SetNull)
+  escrowRecords     EscrowRecord[]
+  migrations        MigrationPR[]
+  executions        Execution[]
+
+  @@index([upstreamProjectId, status, triggerEventType])
+  @@index([downstreamProjectId, status])
+  @@index([sponsorProjectId])
+  @@index([status, deadlineAt])
+}
+
+model EscrowRecord {
+  id           String             @id @default(uuid()) @db.Uuid
+  commitmentId String             @db.Uuid
+  type         EscrowRecordType
+  status       EscrowRecordStatus @default(PENDING_CONFIRMATION)
+  amount       Decimal            @db.Decimal(38, 18)
+  tokenSymbol  String             @db.VarChar(16)
+  tokenAddress String?            @db.VarChar(42)
+  fromAddress  String?            @db.VarChar(42)
+  toAddress    String?            @db.VarChar(42)
+  chainId      Int
+  txHash       String?            @unique @db.VarChar(66)
+  blockNumber  BigInt?
+  recordedById String?            @db.Uuid
+  confirmedAt  DateTime?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  commitment Commitment @relation(fields: [commitmentId], references: [id], onDelete: Restrict)
+  recordedBy User?      @relation(fields: [recordedById], references: [id], onDelete: SetNull)
+
+  @@index([commitmentId, status])
+}
+
+// ─── Events ─────────────────────────────────────────────────────────────────
+
+model Event {
+  id                String      @id @default(uuid()) @db.Uuid
+  projectId         String      @db.Uuid
+  type              EventType
+  severity          Severity
+  source            EventSource @default(MANUAL)
+  status            EventStatus @default(RECEIVED)
+  title             String      @db.VarChar(200)
+  description       String?     @db.VarChar(5000)
+  version           String?     @db.VarChar(64)
+  previousVersion   String?     @db.VarChar(64)
+  sourceUrl         String?     @db.VarChar(500)
+  externalId        String?     @db.VarChar(200)
+  /// sha256 of the event identity; unique to reject duplicates.
+  fingerprint       String      @unique @db.VarChar(64)
+  registeredById    String?     @db.Uuid
+  /// Set for MIGRATION_COMPLETED events emitted by the Chain Reaction Engine.
+  sourceExecutionId String?     @db.Uuid
+  occurredAt        DateTime    @default(now())
+  processedAt       DateTime?
+  processingError   String?
+  /// Result of processing: affected projects and triggered commitments.
+  impactSummary     Json?
+  createdAt         DateTime    @default(now())
+
+  project              Project      @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  registeredBy         User?        @relation(fields: [registeredById], references: [id], onDelete: SetNull)
+  sourceExecution      Execution?   @relation(fields: [sourceExecutionId], references: [id], onDelete: SetNull)
+  triggeredCommitments Commitment[] @relation("CommitmentTrigger")
+
+  @@index([projectId, type])
+  @@index([status])
+  @@index([occurredAt])
+}
+
+// ─── Migration evidence ─────────────────────────────────────────────────────
+
+model MigrationPR {
+  id                 String           @id @default(uuid()) @db.Uuid
+  commitmentId       String           @db.Uuid
+  projectId          String           @db.Uuid
+  submittedById      String           @db.Uuid
+  prUrl              String           @db.VarChar(300)
+  repositoryFullName String           @db.VarChar(140)
+  prNumber           Int
+  title              String?          @db.VarChar(300)
+  notes              String?          @db.VarChar(2000)
+  reviewStatus       PrReviewStatus   @default(PENDING_REVIEW)
+  metadataStatus     PrMetadataStatus @default(NOT_FETCHED)
+  prState            String?          @db.VarChar(20)
+  merged             Boolean?
+  mergedAt           DateTime?
+  headSha            String?          @db.VarChar(64)
+  githubAuthor       String?          @db.VarChar(39)
+  metadata           Json?
+  metadataFetchedAt  DateTime?
+  metadataError      String?          @db.VarChar(500)
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  commitment  Commitment  @relation(fields: [commitmentId], references: [id], onDelete: Restrict)
+  project     Project     @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  submittedBy User        @relation(fields: [submittedById], references: [id], onDelete: Restrict)
+  approvals   Approval[]
+  executions  Execution[]
+
+  @@unique([commitmentId, prUrl])
+  @@index([projectId])
+  @@index([reviewStatus])
+}
+
+model Approval {
+  id                String           @id @default(uuid()) @db.Uuid
+  migrationPrId     String           @db.Uuid
+  approverId        String           @db.Uuid
+  /// The project whose maintainership authorised this reviewer.
+  approverProjectId String           @db.Uuid
+  decision          ApprovalDecision
+  comment           String?          @db.VarChar(2000)
+  createdAt         DateTime         @default(now())
+
+  migrationPr     MigrationPR @relation(fields: [migrationPrId], references: [id], onDelete: Cascade)
+  approver        User        @relation(fields: [approverId], references: [id], onDelete: Restrict)
+  approverProject Project     @relation(fields: [approverProjectId], references: [id], onDelete: Restrict)
+
+  @@unique([migrationPrId, approverId])
+  @@index([approverId])
+}
+
+// ─── Execution & notifications ──────────────────────────────────────────────
+
+model Execution {
+  id               String          @id @default(uuid()) @db.Uuid
+  commitmentId     String          @db.Uuid
+  migrationPrId    String?         @db.Uuid
+  status           ExecutionStatus @default(PENDING)
+  amount           Decimal         @db.Decimal(38, 18)
+  tokenSymbol      String          @db.VarChar(16)
+  recipientAddress String?         @db.VarChar(42)
+  chainId          Int
+  txHash           String?         @unique @db.VarChar(66)
+  blockNumber      BigInt?
+  failureReason    String?         @db.VarChar(500)
+  triggeredById    String?         @db.Uuid
+  submittedAt      DateTime?
+  confirmedAt      DateTime?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  commitment     Commitment   @relation(fields: [commitmentId], references: [id], onDelete: Restrict)
+  migrationPr    MigrationPR? @relation(fields: [migrationPrId], references: [id], onDelete: SetNull)
+  triggeredBy    User?        @relation(fields: [triggeredById], references: [id], onDelete: SetNull)
+  reactionEvents Event[]
+
+  @@index([commitmentId])
+  @@index([status])
+}
+
+model Notification {
+  id         String           @id @default(uuid()) @db.Uuid
+  userId     String           @db.Uuid
+  type       NotificationType
+  title      String           @db.VarChar(200)
+  body       String           @db.VarChar(1000)
+  entityType String?          @db.VarChar(40)
+  entityId   String?          @db.Uuid
+  readAt     DateTime?
+  createdAt  DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+}
+
+/// Append-only audit trail of state-changing actions.
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String?  @db.Uuid
+  action     String   @db.VarChar(80)
+  entityType String   @db.VarChar(40)
+  entityId   String   @db.Uuid
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId, createdAt])
+  @@index([actorId])
 }

@@ -1,10 +1,16 @@
 import { Module } from '@nestjs/common';
+import { CommitmentsModule } from '../commitments/commitments.module.js';
+import { EscrowController } from './escrow.controller.js';
+import { EscrowService } from './escrow.service.js';
 
 /**
- * EscrowModule — Off-chain view and orchestration of funds held by the EscrowManager contract.
- *
- * Architectural placeholder: controllers, services and Prisma models for this
- * domain are introduced in a later phase.
+ * EscrowModule — off-chain ledger of escrow deposits, releases and refunds,
+ * and commitment funding status. On-chain verification is a later phase.
  */
-@Module({})
+@Module({
+  imports: [CommitmentsModule],
+  controllers: [EscrowController],
+  providers: [EscrowService],
+  exports: [EscrowService],
+})
 export class EscrowModule {}

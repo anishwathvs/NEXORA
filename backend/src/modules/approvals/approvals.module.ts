@@ -1,10 +1,20 @@
 import { Module } from '@nestjs/common';
+import { CommitmentsModule } from '../commitments/commitments.module.js';
+import { ExecutionsModule } from '../executions/executions.module.js';
+import { MigrationsModule } from '../migrations/migrations.module.js';
+import { ProjectsModule } from '../projects/projects.module.js';
+import { ApprovalsController } from './approvals.controller.js';
+import { ApprovalsService } from './approvals.service.js';
 
-/**
- * ApprovalsModule — Maintainer review and approval of completed migration work.
- *
- * Architectural placeholder: controllers, services and Prisma models for this
- * domain are introduced in a later phase.
- */
-@Module({})
+/** ApprovalsModule — authorised maintainer review of migration PRs. */
+@Module({
+  imports: [
+    MigrationsModule,
+    CommitmentsModule,
+    ExecutionsModule,
+    ProjectsModule,
+  ],
+  controllers: [ApprovalsController],
+  providers: [ApprovalsService],
+})
 export class ApprovalsModule {}

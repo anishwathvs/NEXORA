@@ -1,10 +1,18 @@
 import { Module } from '@nestjs/common';
+import { CommitmentsModule } from '../commitments/commitments.module.js';
+import { DependenciesModule } from '../dependencies/dependencies.module.js';
+import { ProjectsModule } from '../projects/projects.module.js';
+import { EventsController } from './events.controller.js';
+import { EventsService } from './events.service.js';
 
 /**
- * EventsModule — Ingestion and normalisation of upstream dependency events (releases, breaking changes, advisories).
- *
- * Architectural placeholder: controllers, services and Prisma models for this
- * domain are introduced in a later phase.
+ * EventsModule — registration of upstream events with duplicate rejection,
+ * and exactly-once processing that triggers eligible commitments.
  */
-@Module({})
+@Module({
+  imports: [ProjectsModule, DependenciesModule, CommitmentsModule],
+  controllers: [EventsController],
+  providers: [EventsService],
+  exports: [EventsService],
+})
 export class EventsModule {}

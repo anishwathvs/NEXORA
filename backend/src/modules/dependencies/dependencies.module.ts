@@ -1,10 +1,19 @@
 import { Module } from '@nestjs/common';
+import { ProjectsModule } from '../projects/projects.module.js';
+import { DependenciesController } from './dependencies.controller.js';
+import { DependenciesService } from './dependencies.service.js';
+import { GraphService } from './graph.service.js';
+import { RiskController } from './risk.controller.js';
+import { RiskService } from './risk.service.js';
 
 /**
- * DependenciesModule — Upstream/downstream dependency relationships between registered projects.
- *
- * Architectural placeholder: controllers, services and Prisma models for this
- * domain are introduced in a later phase.
+ * DependenciesModule — upstream/downstream relationships, graph traversal,
+ * graph data for visualisation and the Dependency Risk Radar.
  */
-@Module({})
+@Module({
+  imports: [ProjectsModule],
+  controllers: [DependenciesController, RiskController],
+  providers: [DependenciesService, GraphService, RiskService],
+  exports: [GraphService],
+})
 export class DependenciesModule {}

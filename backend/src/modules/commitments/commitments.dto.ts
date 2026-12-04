@@ -1,0 +1,87 @@
+import { z } from 'zod';
+import {
+  amountSchema,
+  ethAddressSchema,
+  paginationSchema,
+} from '../../common/validation/schemas.js';
+
+export const eventTypeSchema = z.enum([
+  'RELEASE',
+  'BREAKING_CHANGE',
+  'SECURITY_ADVISORY',
+  'DEPRECATION',
+  'MIGRATION_COMPLETED',
+]);
+export const severitySchema = z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']);
+export const commitmentStatusSchema = z.enum([
+  'DRAFT',
+  'ACTIVE',
+  'TRIGGERED',
+  'MIGRATION_SUBMITTED',
+  'APPROVED',
+  'EXECUTING',
+  'EXECUTED',
+  'EXPIRED',
+  'CANCELLED',
+]);
+
+/** WHEN — the triggering upstream event. */
+const triggerSchema = z.object({ eventType: eventTypeSchema }).strict();
+
+/** IF — conditions on the event and on the migration evidence. */
+const conditionsSchema = z
+  .object({
+    minSeverity: severitySchema.nullable().optional(),
+    requireMajorVersionBump: z.boolean().default(false),
+    requiredApprovals: z.number().int().min(1).max(10).default(1),
+    deadlineDays: z.number().int().min(1).max(365),
+  })
+  .strict();
+
+/** THEN — the economic action. */
+const actionSchema = z
+  .object({
+    type: z.enum(['FUND_MIGRATION']).default('FUND_MIGRATION'),
+    amount: amountSchema,
+    tokenSymbol: z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z0-9]{1,16}$/, 'must be 1–16 alphanumeric characters')
+      .transform((s) => s.toUpperCase()),
+    tokenAddress: ethAddressSchema.optional(),
+    recipientAddress: ethAddressSchema.optional(),
+  })
+  .strict();
+
+export const createCommitmentSchema = z
+  .object({
+    title: z.string().trim().min(3).max(140),
+    description: z.string().trim().max(2000).optional(),
+    sponsorProjectId: z.uuid(),
+    upstreamProjectId: z.uuid(),
+    downstreamProjectId: z.uuid(),
+    trigger: triggerSchema,
+    conditions: conditionsSchema,
+    action: actionSchema,
+  })
+  .strict();
+export type CreateCommitmentDto = z.infer<typeof createCommitmentSchema>;
+
+export const updateCommitmentSchema = z
+  .object({
+    title: z.string().trim().min(3).max(140).optional(),
+    description: z.string().trim().max(2000).nullable().optional(),
+    trigger: triggerSchema.optional(),
+    conditions: conditionsSchema.partial().optional(),
+    action: actionSchema.partial().optional(),
+  })
+  .strict()
+  .refine((v) => Object.keys(v).length > 0, 'provide at least one field');
+export type UpdateCommitmentDto = z.infer<typeof updateCommitmentSchema>;
+
+export const listCommitmentsSchema = paginationSchema.extend({
+  projectId: z.uuid().optional(),
+  role: z.enum(['sponsor', 'upstream', 'downstream', 'any']).default('any'),
+  status: commitmentStatusSchema.optional(),
+});
+export type ListCommitmentsDto = z.infer<typeof listCommitmentsSchema>;

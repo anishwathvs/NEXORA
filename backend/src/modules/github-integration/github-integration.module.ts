@@ -1,10 +1,13 @@
 import { Module } from '@nestjs/common';
+import { GithubService } from './github.service.js';
 
 /**
- * GithubIntegrationModule — GitHub webhooks and API access for repositories, releases and pull requests.
- *
- * Architectural placeholder: controllers, services and Prisma models for this
- * domain are introduced in a later phase.
+ * GithubIntegrationModule — read-only GitHub REST access (pull-request
+ * metadata and reviews) and URL parsing used for project registration and
+ * migration evidence.
  */
-@Module({})
+@Module({
+  providers: [GithubService],
+  exports: [GithubService],
+})
 export class GithubIntegrationModule {}

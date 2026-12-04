@@ -1,7 +1,8 @@
 /**
  * Runtime validation for backend environment variables.
  *
- * Only values required to boot the HTTP server are mandatory. DATABASE_URL is
+ * Only values required to boot the HTTP server are mandatory (JWT_SECRET is
+ * required because every non-public route is authenticated). DATABASE_URL is
  * optional at boot so the API can start before PostgreSQL is provisioned; the
  * health endpoint reports whether the database is configured and reachable.
  */
@@ -15,6 +16,14 @@ export interface EnvironmentVariables {
   DATABASE_URL?: string;
   POLYGON_AMOY_RPC_URL?: string;
   CHAIN_ID: number;
+  JWT_SECRET: string;
+  JWT_EXPIRES_IN_SECONDS: number;
+  AUTH_NONCE_TTL_SECONDS: number;
+  ADMIN_WALLET_ADDRESSES: string[];
+  GITHUB_API_URL: string;
+  GITHUB_TOKEN?: string;
+  GITHUB_TIMEOUT_MS: number;
+  RISK_EVENT_WINDOW_DAYS: number;
 }
 
 const NODE_ENVS: readonly NodeEnv[] = ['development', 'test', 'production'];
@@ -80,6 +89,25 @@ export function validateEnv(
     .map((origin) => origin.trim())
     .filter(Boolean);
 
+  const jwtSecret = optionalString(config.JWT_SECRET);
+  if (!jwtSecret || jwtSecret.length < 32) {
+    throw new Error(
+      'JWT_SECRET must be set to a random string of at least 32 characters',
+    );
+  }
+
+  const adminWallets = (optionalString(config.ADMIN_WALLET_ADDRESSES) ?? '')
+    .split(',')
+    .map((address) => address.trim().toLowerCase())
+    .filter(Boolean);
+  for (const address of adminWallets) {
+    if (!/^0x[0-9a-f]{40}$/.test(address)) {
+      throw new Error(
+        `ADMIN_WALLET_ADDRESSES contains an invalid address: ${address}`,
+      );
+    }
+  }
+
   return {
     NODE_ENV: nodeEnv,
     PORT: parsePort(config.PORT, 'PORT', 4000),
@@ -88,5 +116,31 @@ export function validateEnv(
     DATABASE_URL: databaseUrl,
     POLYGON_AMOY_RPC_URL: optionalString(config.POLYGON_AMOY_RPC_URL),
     CHAIN_ID: parsePositiveInt(config.CHAIN_ID, 'CHAIN_ID', 80002),
+    JWT_SECRET: jwtSecret,
+    JWT_EXPIRES_IN_SECONDS: parsePositiveInt(
+      config.JWT_EXPIRES_IN_SECONDS,
+      'JWT_EXPIRES_IN_SECONDS',
+      43200,
+    ),
+    AUTH_NONCE_TTL_SECONDS: parsePositiveInt(
+      config.AUTH_NONCE_TTL_SECONDS,
+      'AUTH_NONCE_TTL_SECONDS',
+      300,
+    ),
+    ADMIN_WALLET_ADDRESSES: adminWallets,
+    GITHUB_API_URL: (
+      optionalString(config.GITHUB_API_URL) ?? 'https://api.github.com'
+    ).replace(/\/+$/, ''),
+    GITHUB_TOKEN: optionalString(config.GITHUB_TOKEN),
+    GITHUB_TIMEOUT_MS: parsePositiveInt(
+      config.GITHUB_TIMEOUT_MS,
+      'GITHUB_TIMEOUT_MS',
+      5000,
+    ),
+    RISK_EVENT_WINDOW_DAYS: parsePositiveInt(
+      config.RISK_EVENT_WINDOW_DAYS,
+      'RISK_EVENT_WINDOW_DAYS',
+      90,
+    ),
   };
 }

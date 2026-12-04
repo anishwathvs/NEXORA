@@ -1,10 +1,16 @@
 import { Module } from '@nestjs/common';
+import { ProjectsModule } from '../projects/projects.module.js';
+import { CommitmentsController } from './commitments.controller.js';
+import { CommitmentsService } from './commitments.service.js';
 
 /**
- * CommitmentsModule — Economic commitments made by downstream projects against upstream events.
- *
- * Architectural placeholder: controllers, services and Prisma models for this
- * domain are introduced in a later phase.
+ * CommitmentsModule — WHEN / IF / THEN commitments, their validation and the
+ * state machine every status change goes through.
  */
-@Module({})
+@Module({
+  imports: [ProjectsModule],
+  controllers: [CommitmentsController],
+  providers: [CommitmentsService],
+  exports: [CommitmentsService],
+})
 export class CommitmentsModule {}

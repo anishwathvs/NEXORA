@@ -1,0 +1,315 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import type { Prisma } from '../../generated/prisma/client.js';
+import type { AuthUser } from '../../common/auth/auth-user.js';
+import { AuditService } from '../../common/audit/audit.service.js';
+import type { Page } from '../../common/validation/schemas.js';
+import { PrismaService } from '../../prisma/prisma.service.js';
+import { CommitmentsService } from '../commitments/commitments.service.js';
+import {
+  GithubService,
+  type FetchResult,
+  type PullRequestMetadata,
+} from '../github-integration/github.service.js';
+import { parsePullRequestUrl } from '../github-integration/github-urls.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { ProjectAccessService } from '../projects/project-access.service.js';
+
+export interface SubmitMigrationDto {
+  prUrl: string;
+  title?: string;
+  notes?: string;
+}
+
+function metadataFields(result: FetchResult<PullRequestMetadata>) {
+  const now = new Date();
+  if (!result.ok) {
+    return {
+      metadataStatus: 'UNAVAILABLE' as const,
+      metadataError: result.error.slice(0, 500),
+      metadataFetchedAt: now,
+    };
+  }
+  const m = result.data;
+  return {
+    metadataStatus: 'FETCHED' as const,
+    metadataError: null,
+    metadataFetchedAt: now,
+    prState: m.state,
+    merged: m.merged,
+    mergedAt: m.mergedAt ? new Date(m.mergedAt) : null,
+    headSha: m.headSha,
+    githubAuthor: m.author,
+    metadata: m as unknown as Prisma.InputJsonValue,
+  };
+}
+
+/**
+ * Migration evidence: GitHub pull requests submitted by downstream
+ * maintainers for a triggered commitment, enriched with whatever PR metadata
+ * the GitHub API returns.
+ */
+@Injectable()
+export class MigrationsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly commitments: CommitmentsService,
+    private readonly access: ProjectAccessService,
+    private readonly github: GithubService,
+    private readonly notifications: NotificationsService,
+    private readonly audit: AuditService,
+  ) {}
+
+  async submit(commitmentId: string, dto: SubmitMigrationDto, user: AuthUser) {
+    const commitment = await this.commitments.getRaw(commitmentId);
+    const downstream = await this.access.getProject(
+      commitment.downstreamProjectId,
+    );
+    if (!(await this.access.isMaintainer(downstream.id, user.id))) {
+      throw new ForbiddenException(
+        `Only maintainers of ${downstream.githubFullName} can submit its migration`,
+      );
+    }
+
+    if (commitment.status === 'MIGRATION_SUBMITTED') {
+      throw new ConflictException(
+        'A migration is already under review for this commitment',
+      );
+    }
+    if (commitment.status !== 'TRIGGERED') {
+      throw new ConflictException(
+        `Commitment is ${commitment.status}; migrations can only be submitted once it is TRIGGERED`,
+      );
+    }
+    if (commitment.deadlineAt && commitment.deadlineAt.getTime() < Date.now()) {
+      await this.prisma.client.$transaction((tx) =>
+        this.commitments.transition(
+          tx,
+          commitment.id,
+          ['TRIGGERED'],
+          'EXPIRED',
+          {
+            actorId: user.id,
+            action: 'commitment.expired',
+            data: { expiredAt: new Date() },
+            metadata: { reason: 'deadline passed before submission' },
+          },
+        ),
+      );
+      throw new ConflictException(
+        'The migration deadline has passed; the commitment has expired',
+      );
+    }
+
+    const pr = parsePullRequestUrl(dto.prUrl);
+    if (!pr)
+      throw new BadRequestException(
+        'prUrl must be a GitHub pull request URL such as https://github.com/owner/repo/pull/123',
+      );
+    if (pr.fullName !== downstream.githubFullName) {
+      throw new BadRequestException(
+        `The pull request must belong to ${downstream.githubFullName}, not ${pr.fullName}`,
+      );
+    }
+
+    const existing = await this.prisma.client.migrationPR.findUnique({
+      where: { commitmentId_prUrl: { commitmentId, prUrl: pr.prUrl } },
+      include: { approvals: true },
+    });
+    if (existing && existing.reviewStatus !== 'CHANGES_REQUESTED') {
+      throw new ConflictException(
+        `This pull request was already submitted and is ${existing.reviewStatus}`,
+      );
+    }
+
+    // Network call outside the transaction; failures are stored, not thrown.
+    const metadata = metadataFields(
+      await this.github.fetchPullRequest(pr.owner, pr.repo, pr.number),
+    );
+
+    const migration = await this.prisma.client.$transaction(async (tx) => {
+      let saved;
+      if (existing) {
+        // Resubmission after "changes requested": earlier reviews no longer
+        // apply to the updated code. They are kept in the audit trail.
+        await tx.approval.deleteMany({ where: { migrationPrId: existing.id } });
+        saved = await tx.migrationPR.update({
+          where: { id: existing.id },
+          data: {
+            reviewStatus: 'PENDING_REVIEW',
+            title: dto.title ?? existing.title,
+            notes: dto.notes ?? existing.notes,
+            ...metadata,
+          },
+        });
+        await this.audit.record(tx, {
+          actorId: user.id,
+          action: 'migration.resubmitted',
+          entityType: 'MigrationPR',
+          entityId: saved.id,
+          metadata: {
+            clearedApprovals: existing.approvals.map((a) => ({
+              approverId: a.approverId,
+              decision: a.decision,
+            })),
+          },
+        });
+      } else {
+        saved = await tx.migrationPR.create({
+          data: {
+            commitmentId,
+            projectId: downstream.id,
+            submittedById: user.id,
+            prUrl: pr.prUrl,
+            repositoryFullName: pr.fullName,
+            prNumber: pr.number,
+            title:
+              dto.title ??
+              (metadata.metadataStatus === 'FETCHED'
+                ? (
+                    metadata.metadata as unknown as PullRequestMetadata
+                  ).title.slice(0, 300)
+                : null),
+            notes: dto.notes,
+            ...metadata,
+          },
+        });
+        await this.audit.record(tx, {
+          actorId: user.id,
+          action: 'migration.submitted',
+          entityType: 'MigrationPR',
+          entityId: saved.id,
+          metadata: {
+            commitmentId,
+            prUrl: pr.prUrl,
+            metadataStatus: metadata.metadataStatus,
+          },
+        });
+      }
+      await this.commitments.transition(
+        tx,
+        commitmentId,
+        ['TRIGGERED'],
+        'MIGRATION_SUBMITTED',
+        {
+          actorId: user.id,
+          action: 'commitment.migration_submitted',
+          metadata: { migrationPrId: saved.id },
+        },
+      );
+      const reviewers = await this.access.maintainerUserIds(
+        [commitment.upstreamProjectId, commitment.sponsorProjectId],
+        tx,
+      );
+      await this.notifications.notify(
+        tx,
+        reviewers,
+        {
+          type: 'MIGRATION_SUBMITTED',
+          title: `Migration PR submitted: ${commitment.title}`,
+          body: `${downstream.githubFullName} submitted ${pr.prUrl} for review.`,
+          entityType: 'MigrationPR',
+          entityId: saved.id,
+        },
+        user.id,
+      );
+      return saved;
+    });
+    return migration;
+  }
+
+  async refreshMetadata(id: string, user: AuthUser) {
+    const migration = await this.getRaw(id);
+    const commitment = await this.commitments.getRaw(migration.commitmentId);
+    const allowed =
+      user.role === 'ADMIN' ||
+      (await this.access.isMaintainer(
+        commitment.downstreamProjectId,
+        user.id,
+      )) ||
+      (await this.access.isMaintainer(commitment.upstreamProjectId, user.id)) ||
+      (await this.access.isMaintainer(commitment.sponsorProjectId, user.id));
+    if (!allowed)
+      throw new ForbiddenException(
+        'Only maintainers involved in this commitment can refresh PR metadata',
+      );
+    const pr = parsePullRequestUrl(migration.prUrl)!;
+    const metadata = metadataFields(
+      await this.github.fetchPullRequest(pr.owner, pr.repo, pr.number),
+    );
+    return this.prisma.client.migrationPR.update({
+      where: { id },
+      data: metadata,
+    });
+  }
+
+  async list(query: {
+    commitmentId?: string;
+    projectId?: string;
+    reviewStatus?:
+      'PENDING_REVIEW' | 'CHANGES_REQUESTED' | 'APPROVED' | 'REJECTED';
+    skip: number;
+    take: number;
+  }): Promise<Page<unknown>> {
+    const where: Prisma.MigrationPRWhereInput = {
+      ...(query.commitmentId ? { commitmentId: query.commitmentId } : {}),
+      ...(query.projectId ? { projectId: query.projectId } : {}),
+      ...(query.reviewStatus ? { reviewStatus: query.reviewStatus } : {}),
+    };
+    const db = this.prisma.client;
+    const [items, total] = await db.$transaction([
+      db.migrationPR.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: query.skip,
+        take: query.take,
+      }),
+      db.migrationPR.count({ where }),
+    ]);
+    return { items, total, skip: query.skip, take: query.take };
+  }
+
+  async get(id: string) {
+    const migration = await this.prisma.client.migrationPR.findUnique({
+      where: { id },
+      include: {
+        approvals: {
+          orderBy: { createdAt: 'asc' },
+          include: {
+            approver: {
+              select: {
+                id: true,
+                walletAddress: true,
+                displayName: true,
+                githubUsername: true,
+              },
+            },
+          },
+        },
+        commitment: {
+          select: {
+            id: true,
+            title: true,
+            status: true,
+            requiredApprovals: true,
+          },
+        },
+      },
+    });
+    if (!migration) throw new NotFoundException(`Migration ${id} not found`);
+    return migration;
+  }
+
+  async getRaw(id: string) {
+    const migration = await this.prisma.client.migrationPR.findUnique({
+      where: { id },
+    });
+    if (!migration) throw new NotFoundException(`Migration ${id} not found`);
+    return migration;
+  }
+}

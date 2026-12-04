@@ -26,7 +26,8 @@
     "db:generate": "npm --prefix backend run prisma:generate",
     "db:validate": "npm --prefix backend run prisma:validate",
     "db:migrate": "npm --prefix backend run prisma:migrate",
-    "db:studio": "npm --prefix backend run prisma:studio"
+    "db:studio": "npm --prefix backend run prisma:studio",
+    "db:deploy": "npm --prefix backend run prisma:deploy"
   },
   "devDependencies": {
     "concurrently": "^10.1.0"

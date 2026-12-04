@@ -33,6 +33,15 @@ server with a clear error.
 | `API_PREFIX` | no | `api` | Global route prefix |
 | `CORS_ORIGINS` | no | `http://localhost:5173` | Comma-separated allowed origins |
 | `DATABASE_URL` | for DB access | — | `postgresql://USER:PASSWORD@HOST:PORT/DB?schema=public` |
+| `TEST_DATABASE_URL` | for e2e tests | — | Disposable database for e2e suites (name must contain `test`; it is truncated) |
+| `JWT_SECRET` | **yes** | — | Access-token signing secret, ≥ 32 characters |
+| `JWT_EXPIRES_IN_SECONDS` | no | `43200` | Access-token lifetime |
+| `AUTH_NONCE_TTL_SECONDS` | no | `300` | Lifetime of a wallet sign-in challenge |
+| `ADMIN_WALLET_ADDRESSES` | no | — | Comma-separated wallets granted the `ADMIN` role on sign-in |
+| `GITHUB_API_URL` | no | `https://api.github.com` | GitHub REST API base URL |
+| `GITHUB_TOKEN` | no | — | GitHub token (rate limits, private repositories) |
+| `GITHUB_TIMEOUT_MS` | no | `5000` | Timeout for GitHub API calls |
+| `RISK_EVENT_WINDOW_DAYS` | no | `90` | Incident look-back window for the Risk Radar |
 | `POLYGON_AMOY_RPC_URL` | later phases | — | Amoy JSON-RPC endpoint |
 | `CHAIN_ID` | no | `80002` | Target chain id |
 

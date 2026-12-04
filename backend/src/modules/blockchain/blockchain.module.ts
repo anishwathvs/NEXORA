@@ -1,10 +1,11 @@
 import { Module } from '@nestjs/common';
 
 /**
- * BlockchainModule — Ethers.js provider, contract bindings and transaction handling for Polygon Amoy.
+ * BlockchainModule — Ethers.js provider and contract bindings for Polygon Amoy.
  *
- * Architectural placeholder: controllers, services and Prisma models for this
- * domain are introduced in a later phase.
+ * Not implemented yet (contracts are not deployed). When added, it will call
+ * the existing integration hooks: EscrowService.confirmRecord and
+ * ExecutionsService.markSubmitted / markConfirmed / markFailed.
  */
 @Module({})
 export class BlockchainModule {}

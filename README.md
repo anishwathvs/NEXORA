@@ -3,9 +3,11 @@
 NEXORA is an event-driven blockchain protocol that coordinates economic
 commitments between open-source projects when upstream dependency events occur.
 
-> **Status: Phase 1 — project foundation.** Tooling, configuration, design
-> system and module skeletons are in place. No domain features or contracts are
-> implemented, and nothing is deployed.
+> **Status: Phase 2 — database & core backend.** The PostgreSQL data model,
+> authenticated REST API and core business logic (commitments, events, migration
+> evidence, approvals, risk radar, what-if simulator, chain reaction engine) are
+> implemented and tested. Smart contracts, on-chain payment and the frontend
+> screens for these features are not built yet; nothing is deployed.
 
 ## Stack
 
@@ -63,9 +65,17 @@ If you use Docker, one option is (choose your own password):
 docker run --name nexora-postgres -e POSTGRES_USER=nexora -e POSTGRES_PASSWORD=<choose-a-password> -e POSTGRES_DB=nexora -p 5432:5432 -d postgres:16
 ```
 
-Check connectivity: `npm --prefix backend exec prisma migrate status`, or start
-the API and open `http://localhost:4000/api/health`. There are no models or
-migrations yet; `npm run db:migrate` is used once models are added.
+Apply the migrations and check connectivity:
+
+```bash
+npm run db:deploy
+```
+
+Then start the API and open `http://localhost:4000/api/health`. Also set
+`JWT_SECRET` in `backend/.env` — the API refuses to start without it.
+
+For the backend e2e tests create a second, disposable database whose name
+contains `test` and set `TEST_DATABASE_URL` (see `backend/README.md`).
 
 ## Running
 
@@ -90,7 +100,7 @@ API and database status from `GET /api/health`.
 | `build` (`build:frontend`, `build:backend`, `build:contracts`) | Production builds / compile |
 | `test` (`test:backend`, `test:contracts`) | Backend unit + e2e, Hardhat tests |
 | `lint`, `typecheck` | Oxlint / TypeScript across packages |
-| `db:generate`, `db:validate`, `db:migrate`, `db:studio` | Prisma commands (backend) |
+| `db:generate`, `db:validate`, `db:migrate`, `db:deploy`, `db:studio` | Prisma commands (backend) |
 
 ## Environment variables
 
@@ -101,6 +111,8 @@ keystore for private keys.
 
 ## Documentation
 
-- [Architecture](docs/architecture.md) — packages, planned modules and contracts
+- [Architecture](docs/architecture.md) — packages, modules, core business flow
+- [REST API](docs/api.md) — every endpoint with access rules
+- [Data model](docs/data-model.md) — Prisma models and constraints
 - [Environment](docs/environment.md) — every variable, per package
 - [Design system](docs/design-system.md) — tokens, components, layout

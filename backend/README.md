@@ -3,10 +3,25 @@
 NestJS 12 REST API (ESM, TypeScript) with Prisma 7 and PostgreSQL.
 
 ```bash
-cp .env.example .env      # then set DATABASE_URL when PostgreSQL is available
+cp .env.example .env      # set JWT_SECRET (required) and DATABASE_URL
 npm install               # also runs `prisma generate`
+npm run prisma:deploy     # apply migrations to DATABASE_URL
 npm run start:dev         # http://localhost:4000/api
 ```
+
+Endpoints: [`../docs/api.md`](../docs/api.md). Data model:
+[`../docs/data-model.md`](../docs/data-model.md).
+
+### Tests
+
+```bash
+npm test                                  # unit tests (no database)
+TEST_DATABASE_URL=postgresql://USER:PASSWORD@localhost:5432/nexora_test npm run test:e2e
+```
+
+The e2e suites migrate and **truncate** `TEST_DATABASE_URL`; its database name
+must contain `test`. Without it, database-backed suites are skipped with a
+warning.
 
 | Script | Purpose |
 | --- | --- |
@@ -26,11 +41,17 @@ src/
   main.ts                 bootstrap: global prefix, CORS, shutdown hooks
   app.module.ts           root module
   config/                 environment validation
+  common/auth/            JWT + roles guards, @Public/@Roles/@CurrentUser
+  common/audit/           AuditService (append-only audit trail) + GET /audit
+  common/http/            exception filter, BigInt-safe serialisation
+  common/validation/      shared Zod schemas (uuid, address, amount, paging)
   prisma/                 PrismaService (global), owns the PrismaClient
-  health/                 GET /api/health — API + database status
+  health/                 GET /api/health — API + database status (public)
   modules/                domain modules (one folder per bounded context)
   generated/prisma/       generated Prisma client (git-ignored)
 prisma/schema.prisma      data model
+prisma/migrations/        SQL migrations (incl. CHECK constraints)
+test/                     e2e suites (acceptance workflow, health)
 prisma.config.ts          Prisma CLI config (schema path, migrations, DATABASE_URL)
 ```
 

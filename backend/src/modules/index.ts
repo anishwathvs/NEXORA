@@ -7,6 +7,7 @@ import { EscrowModule } from './escrow/escrow.module.js';
 import { EventsModule } from './events/events.module.js';
 import { GithubIntegrationModule } from './github-integration/github-integration.module.js';
 import { MigrationsModule } from './migrations/migrations.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
 import { ApprovalsModule } from './approvals/approvals.module.js';
 import { ExecutionsModule } from './executions/executions.module.js';
 import { BlockchainModule } from './blockchain/blockchain.module.js';
@@ -31,4 +32,5 @@ export const FEATURE_MODULES = [
   ExecutionsModule,
   BlockchainModule,
   ChainReactionModule,
+  NotificationsModule,
 ];

@@ -1,10 +1,11 @@
 import { Module } from '@nestjs/common';
+import { UsersController } from './users.controller.js';
+import { UsersService } from './users.service.js';
 
-/**
- * UsersModule — Maintainer and sponsor accounts linked to wallet addresses and GitHub identities.
- *
- * Architectural placeholder: controllers, services and Prisma models for this
- * domain are introduced in a later phase.
- */
-@Module({})
+/** UsersModule — wallet-linked accounts, profiles and platform roles. */
+@Module({
+  controllers: [UsersController],
+  providers: [UsersService],
+  exports: [UsersService],
+})
 export class UsersModule {}

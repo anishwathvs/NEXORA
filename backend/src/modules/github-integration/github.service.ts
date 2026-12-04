@@ -1,0 +1,135 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { EnvironmentVariables } from '../../config/env.validation.js';
+
+export interface PullRequestMetadata {
+  title: string;
+  state: string;
+  merged: boolean;
+  mergedAt: string | null;
+  headSha: string | null;
+  author: string | null;
+  htmlUrl: string;
+  baseRef: string | null;
+  additions: number | null;
+  deletions: number | null;
+  changedFiles: number | null;
+  reviews: {
+    approved: number;
+    changesRequested: number;
+    commented: number;
+  } | null;
+}
+
+export type FetchResult<T> =
+  { ok: true; data: T } | { ok: false; error: string };
+
+interface GithubPullResponse {
+  title: string;
+  state: string;
+  merged?: boolean;
+  merged_at: string | null;
+  html_url: string;
+  head?: { sha?: string };
+  base?: { ref?: string };
+  user?: { login?: string } | null;
+  additions?: number;
+  deletions?: number;
+  changed_files?: number;
+}
+
+interface GithubReviewResponse {
+  state: string;
+  user?: { login?: string } | null;
+}
+
+/**
+ * Read-only client for the GitHub REST API. Failures never throw: callers get
+ * `{ ok: false, error }` and store the evidence as "metadata unavailable".
+ * Set GITHUB_TOKEN to raise rate limits and read private repositories.
+ */
+@Injectable()
+export class GithubService {
+  private readonly logger = new Logger(GithubService.name);
+  private readonly baseUrl: string;
+  private readonly token?: string;
+  private readonly timeoutMs: number;
+
+  constructor(config: ConfigService<EnvironmentVariables, true>) {
+    this.baseUrl = config.get('GITHUB_API_URL', { infer: true });
+    this.token = config.get('GITHUB_TOKEN', { infer: true });
+    this.timeoutMs = config.get('GITHUB_TIMEOUT_MS', { infer: true });
+  }
+
+  async fetchPullRequest(
+    owner: string,
+    repo: string,
+    number: number,
+  ): Promise<FetchResult<PullRequestMetadata>> {
+    const path = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${number}`;
+    const pull = await this.get<GithubPullResponse>(path);
+    if (!pull.ok) return pull;
+
+    const reviews = await this.get<GithubReviewResponse[]>(
+      `${path}/reviews?per_page=100`,
+    );
+    let reviewSummary: PullRequestMetadata['reviews'] = null;
+    if (reviews.ok) {
+      // Only the latest review per reviewer counts, as on GitHub.
+      const latest = new Map<string, string>();
+      for (const review of reviews.data)
+        latest.set(review.user?.login ?? 'unknown', review.state);
+      const states = [...latest.values()];
+      reviewSummary = {
+        approved: states.filter((s) => s === 'APPROVED').length,
+        changesRequested: states.filter((s) => s === 'CHANGES_REQUESTED')
+          .length,
+        commented: states.filter((s) => s === 'COMMENTED').length,
+      };
+    }
+
+    const p = pull.data;
+    return {
+      ok: true,
+      data: {
+        title: p.title,
+        state: p.state,
+        merged: Boolean(p.merged ?? p.merged_at),
+        mergedAt: p.merged_at,
+        headSha: p.head?.sha ?? null,
+        author: p.user?.login ?? null,
+        htmlUrl: p.html_url,
+        baseRef: p.base?.ref ?? null,
+        additions: p.additions ?? null,
+        deletions: p.deletions ?? null,
+        changedFiles: p.changed_files ?? null,
+        reviews: reviewSummary,
+      },
+    };
+  }
+
+  private async get<T>(path: string): Promise<FetchResult<T>> {
+    try {
+      const response = await fetch(`${this.baseUrl}${path}`, {
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+          'User-Agent': 'nexora-backend',
+          ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
+        },
+        signal: AbortSignal.timeout(this.timeoutMs),
+      });
+      if (!response.ok) {
+        return {
+          ok: false,
+          error: `GitHub API responded ${response.status} for ${path}`,
+        };
+      }
+      return { ok: true, data: (await response.json()) as T };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`GitHub request failed for ${path}: ${message}`);
+      return { ok: false, error: `GitHub request failed: ${message}` };
+    }
+  }
+}
