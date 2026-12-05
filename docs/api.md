@@ -139,6 +139,8 @@ the quorum. Other decisions delete the reviewer's stored signature.
 | GET | `/escrow/:id` | user | |
 | GET | `/executions` | user | Execution history: `commitmentId`, `projectId`, `status` |
 | GET | `/executions/:id` | user | With migration, approvals (with the approver's public identity) and chain-reaction events |
+| POST | `/executions/:id/retry` | upstream/sponsor maintainer, admin | New release attempt after a FAILED execution (its release transaction reverted, nothing was paid). 409 unless the commitment is APPROVED, the milestone OPEN and no other execution of that milestone is pending, submitted or confirmed; the failed row is kept |
+| GET | `/commitments/:id/journey` | user | The chain of consequences the commitment belongs to: the root upstream event (with `provenance`: GITHUB_VERIFIED, GITHUB_UNVERIFIED, GITHUB_VERIFICATION_FAILED, MANUAL, SIMULATED, CHAIN_REACTION), its impact, each triggered commitment with network, funding balances, milestones, PRs, approvals, executions, transactions, and the reaction events their payments caused. Read-only, from stored records |
 
 Escrow confirmation and execution submit/confirm/fail are **not** HTTP routes:
 they are driven only by the chain listener and relayer

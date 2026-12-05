@@ -35,6 +35,7 @@ export const router = createBrowserRouter([
               { path: 'commitments', ...page(() => import('../features/commitments/CommitmentsPage'), (m) => m.CommitmentsPage) },
               { path: 'commitments/new', ...page(() => import('../features/commitments/CommitmentEditorPage'), (m) => m.CommitmentEditorPage) },
               { path: 'commitments/:id', ...page(() => import('../features/commitments/CommitmentDetailPage'), (m) => m.CommitmentDetailPage) },
+              { path: 'commitments/:id/journey', ...page(() => import('../features/journey/JourneyPage'), (m) => m.JourneyPage) },
               { path: 'commitments/:id/edit', ...page(() => import('../features/commitments/CommitmentEditorPage'), (m) => m.CommitmentEditorPage) },
               { path: 'risk', ...page(() => import('../features/risk/RiskPage'), (m) => m.RiskPage) },
               { path: 'simulator', ...page(() => import('../features/simulator/SimulatorPage'), (m) => m.SimulatorPage) },

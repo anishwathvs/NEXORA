@@ -1,4 +1,6 @@
-import { Controller, Get, Query } from '@nestjs/common';
+import { Controller, Get, Post, Query } from '@nestjs/common';
+import type { AuthUser } from '../../common/auth/auth-user.js';
+import { CurrentUser } from '../../common/auth/decorators.js';
 import { z } from 'zod';
 import { IdParam, paginationSchema } from '../../common/validation/schemas.js';
 import { ExecutionsService } from './executions.service.js';
@@ -22,5 +24,11 @@ export class ExecutionsController {
   @Get(':id')
   get(@IdParam() id: string) {
     return this.executions.get(id);
+  }
+
+  /** New release attempt after a FAILED one (upstream or sponsor maintainers). */
+  @Post(':id/retry')
+  retry(@CurrentUser() user: AuthUser, @IdParam() id: string) {
+    return this.executions.retry(id, user);
   }
 }

@@ -83,6 +83,11 @@ function CommitmentView({ c }: { c: CommitmentDetail }) {
         description={c.description ?? undefined}
         actions={
           <>
+            {c.triggeredByEventId || c.onchainParentId !== null ? (
+              <ButtonLink to={`/commitments/${c.id}/journey`} icon="graph" variant="secondary">
+                Chain of consequences
+              </ButtonLink>
+            ) : null}
             {canSponsor && c.status === 'DRAFT' ? (
               <>
                 <ButtonLink to={`/commitments/${c.id}/edit`} icon="edit">

@@ -1,8 +1,10 @@
 import {
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import type { AuthUser } from '../../common/auth/auth-user.js';
 import { ConfigService } from '@nestjs/config';
 import type { Commitment, Prisma } from '../../generated/prisma/client.js';
 import { AuditService, type Db } from '../../common/audit/audit.service.js';
@@ -349,6 +351,99 @@ export class ExecutionsService {
         metadata: { reason },
       });
       return failed;
+    });
+  }
+
+  /**
+   * Queues a new release attempt after a FAILED one (its transaction
+   * reverted on-chain, so nothing was paid). Allowed for maintainers of the
+   * upstream or sponsor project, and admins, while the commitment is still
+   * APPROVED and the milestone open. The failed row stays as history; at most
+   * one live (pending, submitted or confirmed) execution per milestone exists.
+   */
+  async retry(id: string, user: AuthUser) {
+    const failed = await this.prisma.client.execution.findUnique({
+      where: { id },
+      include: { commitment: true },
+    });
+    if (!failed) throw new NotFoundException(`Execution ${id} not found`);
+    const { commitment } = failed;
+    if (user.role !== 'ADMIN') {
+      const reviewer =
+        !(await this.access.isMaintainer(
+          commitment.downstreamProjectId,
+          user.id,
+        )) &&
+        ((await this.access.isMaintainer(
+          commitment.upstreamProjectId,
+          user.id,
+        )) ||
+          (await this.access.isMaintainer(
+            commitment.sponsorProjectId,
+            user.id,
+          )));
+      if (!reviewer)
+        throw new ForbiddenException(
+          'Only maintainers of the upstream or sponsor project can retry a release',
+        );
+    }
+    return this.prisma.client.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Commitment" WHERE id = ${commitment.id}::uuid FOR UPDATE`;
+      const current = await tx.execution.findUniqueOrThrow({ where: { id } });
+      if (current.status !== 'FAILED')
+        throw new ConflictException(
+          `Execution is ${current.status}; only a FAILED execution can be retried`,
+        );
+      const c = await tx.commitment.findUniqueOrThrow({
+        where: { id: commitment.id },
+      });
+      if (c.status !== 'APPROVED')
+        throw new ConflictException(
+          `Commitment is ${c.status}; a release can only be retried while it is APPROVED`,
+        );
+      const milestone = await tx.milestone.findUniqueOrThrow({
+        where: {
+          commitmentId_index: {
+            commitmentId: c.id,
+            index: current.milestoneIndex,
+          },
+        },
+      });
+      if (milestone.status !== 'OPEN')
+        throw new ConflictException(
+          `Milestone ${milestone.index + 1} is ${milestone.status}`,
+        );
+      const live = await tx.execution.count({
+        where: {
+          commitmentId: c.id,
+          milestoneIndex: current.milestoneIndex,
+          status: { in: ['PENDING', 'SUBMITTED', 'CONFIRMED'] },
+        },
+      });
+      if (live > 0)
+        throw new ConflictException(
+          `Milestone ${milestone.index + 1} already has a release in progress or paid`,
+        );
+      if (!current.migrationPrId)
+        throw new ConflictException('The execution has no migration');
+      const next = await this.createPending(
+        tx,
+        c,
+        current.migrationPrId,
+        user.id,
+        { index: milestone.index, amount: milestone.amount },
+      );
+      await this.audit.record(tx, {
+        actorId: user.id,
+        action: 'execution.retried',
+        entityType: 'Execution',
+        entityId: next.id,
+        metadata: {
+          previousExecutionId: id,
+          previousFailure: current.failureReason,
+        },
+      });
+      return next;
     });
   }
 

@@ -14,6 +14,7 @@ import { BlockchainModule } from './blockchain/blockchain.module.js';
 import { OverviewModule } from './overview/overview.module.js';
 import { ChainReactionModule } from './chain-reaction/chain-reaction.module.js';
 import { EventAdapterModule } from './event-adapter/event-adapter.module.js';
+import { JourneyModule } from './journey/journey.module.js';
 
 /**
  * Domain modules of the NEXORA API, registered in AppModule.
@@ -35,6 +36,7 @@ export const FEATURE_MODULES = [
   ExecutionsModule,
   BlockchainModule,
   ChainReactionModule,
+  JourneyModule,
   NotificationsModule,
   OverviewModule,
 ];

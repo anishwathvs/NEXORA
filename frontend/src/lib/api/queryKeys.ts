@@ -19,6 +19,7 @@ export const queryKeys = {
     detail: (id: string) => ['commitments', 'detail', id] as const,
     funding: (id: string) => ['commitments', 'funding', id] as const,
     audit: (id: string) => ['commitments', 'audit', id] as const,
+    journey: (id: string) => ['commitments', 'journey', id] as const,
   },
   risk: {
     all: ['risk'] as const,
