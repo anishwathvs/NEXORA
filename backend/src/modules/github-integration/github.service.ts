@@ -80,6 +80,11 @@ interface GithubReviewResponse {
 export class GithubService {
   private readonly logger = new Logger(GithubService.name);
   private readonly baseUrl: string;
+
+  /** Host of the GitHub API this server talks to ("api.github.com" in production). */
+  get apiHost(): string {
+    return new URL(this.baseUrl).host;
+  }
   private readonly token?: string;
   private readonly timeoutMs: number;
 

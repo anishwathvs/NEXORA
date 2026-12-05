@@ -11,7 +11,7 @@ chain response is mocked.
 | 5 | B declares its dependency on A (`^1.4.0`) | `dependencies` | scenario e2e |
 | 6 | B's WHEN (breaking change in A) / IF (severity ≥ HIGH, version affected) / THEN (pay 1000 tUSD in 2 milestones) commitment, registered on-chain | `commitments`, `CommitmentRegistry.registerWithMilestones` | scenario e2e §6 |
 | 7 | B funds the escrow: 500 tUSD first, then the remaining 500 | `EscrowManager.deposit`, listener | scenario e2e §7 |
-| 8 | B's commitment triggers. The oracle sends `trigger` only for the VERIFIED event | `chain-relayer.service.ts` | scenario e2e §8 |
+| 8 | B's commitment triggers. The oracle sends `trigger` only for the VERIFIED event (or, on a test chain with `ALLOW_SIMULATED_ONCHAIN_TRIGGER=true`, for a SIMULATED event, which stays UNVERIFIED) | `chain-relayer.service.ts` | scenario e2e §8; `blockchain.e2e-spec.ts` "simulated events" |
 | 9–10 | Contributor (a B maintainer) submits the PR; GitHub PR metadata is fetched and stored | `migrations` | scenario e2e §9–10 |
 | 11 | Only Library A's maintainers are registered as on-chain approvers | `registration-verifier.service.ts`, `approversOf` | scenario e2e §11 |
 | 12 | A Library A maintainer approves with an EIP-712 release signature | `approvals`, `release-signatures.service.ts` | scenario e2e §12 |
@@ -21,7 +21,7 @@ chain response is mocked.
 | 17 | C's commitment is an on-chain child of B's milestone 1 | `registerWithMilestones(…, parentMilestone=1)` | scenario e2e §17 |
 | 18 | After the parent release is final, a MIGRATION_COMPLETED reaction event triggers C, and the relayer sends `triggerByParent` | `chain-reaction.service.ts`, relayer | scenario e2e §18 |
 | 19 | The child's event, state change and transaction history are recorded | `/chain/commitments/:id/activity` | scenario e2e §19 |
-| 20–22 | `/commitments/:id/journey` shows the whole chain, with provenance and network labels | `journey` module, `JourneyPage.tsx` | scenario e2e "Journey view", browser scenario |
+| 20–22 | `/commitments/:id/journey` shows the whole chain, with provenance, the verifying authority (the e2e GitHub is a stand-in and is labelled `LOCAL_GITHUB_STANDIN`), notifications and per-condition WHEN/IF results | `journey` module, `JourneyPage.tsx` | scenario e2e "Journey view", browser scenario |
 | — | `/demo`: the same run as a read-only six-step guided walkthrough ([guided-demo.md](guided-demo.md)) | `features/demo/` | `DemoPage.test.tsx`, `demoModel.test.ts`, browser scenario "guided demo" |
 
 ## Negative paths covered

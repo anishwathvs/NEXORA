@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { AuditService } from '../../common/audit/audit.service.js';
+import { TEST_CHAIN_IDS } from '../../config/env.validation.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { ExecutionsService } from '../executions/executions.service.js';
 import { ChainClientService } from './chain-client.service.js';
@@ -29,7 +30,10 @@ const UNBROADCAST_AFTER_MS = 5 * 60_000;
  *
  * - `trigger` (oracle key, TRIGGER_ROLE): only for a linked commitment that is
  *   ACTIVE on-chain and was triggered off-chain by an event whose facts were
- *   VERIFIED against their source. Never for MANUAL or unverified events.
+ *   VERIFIED against their source. Never for MANUAL or unverified events,
+ *   except a SIMULATED event when ALLOW_SIMULATED_ONCHAIN_TRIGGER is on (test
+ *   chains only, never production): the event stays UNVERIFIED, the trigger is
+ *   audited as simulated, and release still needs approver signatures.
  * - `triggerByParent` (relayer key, no authority): the on-chain Chain Reaction
  *   for a child commitment whose registered parent is EXECUTED on-chain and
  *   which the off-chain Chain Reaction Engine found eligible.
@@ -173,7 +177,10 @@ export class ChainRelayerService {
     for (const c of candidates) {
       const eventId = c.triggeredByEventId!;
       const verification = await this.verification.ensureVerified(eventId);
-      if (verification.status !== 'VERIFIED') {
+      const simulated =
+        verification.status === 'UNVERIFIED' &&
+        (await this.simulatedTriggerAllowed(eventId));
+      if (verification.status !== 'VERIFIED' && !simulated) {
         actions.push({
           commitmentId: c.id,
           action: 'trigger',
@@ -188,6 +195,15 @@ export class ChainRelayerService {
         args: [c.onchainId, uuidToBytes32(eventId)],
         links: { commitmentId: c.id, eventId },
       });
+      if (simulated && sent.sent) {
+        await this.audit.record(this.prisma.client, {
+          actorId: null,
+          action: 'event.simulated_onchain_trigger',
+          entityType: 'Commitment',
+          entityId: c.id,
+          metadata: { eventId, chainId: this.chain.chainId, txHash: sent.txHash },
+        });
+      }
       actions.push(
         sent.sent
           ? { commitmentId: c.id, action: 'trigger', txHash: sent.txHash }
@@ -195,6 +211,22 @@ export class ChainRelayerService {
       );
     }
     return actions;
+  }
+
+  /**
+   * A SIMULATED event may start an on-chain settlement window only when the
+   * operator opted in on a test chain (checked again here, not only at boot).
+   */
+  private async simulatedTriggerAllowed(eventId: string): Promise<boolean> {
+    const s = this.chain.settings;
+    if (!s.allowSimulatedTrigger) return false;
+    if (process.env.NODE_ENV === 'production') return false;
+    if (!TEST_CHAIN_IDS.includes(this.chain.chainId)) return false;
+    const event = await this.prisma.client.event.findUnique({
+      where: { id: eventId },
+      select: { source: true },
+    });
+    return event?.source === 'SIMULATED';
   }
 
   /**

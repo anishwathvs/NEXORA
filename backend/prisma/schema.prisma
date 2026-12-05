@@ -564,6 +564,9 @@ model Event {
   verificationStatus EventVerificationStatus @default(UNVERIFIED)
   verifiedAt         DateTime?
   verificationDetail String?                 @db.VarChar(500)
+  /// Who confirmed the facts: the GitHub API host that answered ("api.github.com"
+  /// for real GitHub; anything else is a stand-in) or "chain:<id>" for chain reactions.
+  verifiedVia        String?                 @db.VarChar(255)
   createdAt          DateTime                @default(now())
 
   project              Project           @relation(fields: [projectId], references: [id], onDelete: Restrict)

@@ -111,6 +111,37 @@ describe('validateEnv', () => {
       );
     });
 
+    it('keeps the simulated on-chain trigger off by default', () => {
+      expect(
+        validateEnv({ JWT_SECRET: SECRET }).CHAIN.allowSimulatedTrigger,
+      ).toBe(false);
+      expect(validateEnv(enabled).CHAIN.allowSimulatedTrigger).toBe(false);
+    });
+
+    it('allows the simulated on-chain trigger only on test chains outside production', () => {
+      const on = { ...enabled, ALLOW_SIMULATED_ONCHAIN_TRIGGER: 'true' };
+      for (const id of ['31337', '80002'])
+        expect(
+          validateEnv({ ...on, CHAIN_ID: id }).CHAIN.allowSimulatedTrigger,
+        ).toBe(true);
+      // Mainnets (Polygon, Ethereum) are refused.
+      for (const id of ['137', '1'])
+        expect(() => validateEnv({ ...on, CHAIN_ID: id })).toThrow(
+          /test chains/,
+        );
+      expect(() =>
+        validateEnv({
+          ...on,
+          CHAIN_ID: '31337',
+          NODE_ENV: 'production',
+          CORS_ORIGINS: 'https://nexora.example',
+        }),
+      ).toThrow(/not allowed in production/);
+      expect(() =>
+        validateEnv({ ...on, ALLOW_SIMULATED_ONCHAIN_TRIGGER: 'yes' }),
+      ).toThrow(/must be "true" or "false"/);
+    });
+
     it('allows the faucet only on test chains', () => {
       expect(() =>
         validateEnv({ ...enabled, CHAIN_ID: '137', FAUCET_PRIVATE_KEY: KEY }),

@@ -22,6 +22,8 @@ export const hasTestDatabase = Boolean(process.env.TEST_DATABASE_URL);
  * PR numbers it knows about and "unavailable" otherwise, like the real client.
  */
 export class FakeGithubService {
+  /** A stand-in, not api.github.com: events it verifies are labelled as such. */
+  readonly apiHost = 'github-standin.test';
   readonly pulls = new Map<string, PullRequestMetadata>();
   /** Keyed "owner/repo@tag", "owner/repo#GHSA-…" and "owner/repo". */
   readonly releases = new Map<string, ReleaseMetadata>();

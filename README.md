@@ -1,4 +1,68 @@
-# NEXORA
+# NEXORA — PS-BLK-01 "Chain of Consequences"
+
+**Problem statement PS-BLK-01:** an event-driven economic coordination protocol
+that lets open-source projects make **enforceable cross-project commitments**.
+NEXORA implements it: when Library A ships a critical release, Project B's
+pre-agreed **WHEN / IF / THEN** commitment fires, a contributor's migration PR
+is paid from **escrow** only after **authorised maintainers sign** it, and that
+payment automatically triggers **Project C's** commitment downstream.
+
+Everything below runs and is tested against a **local Hardhat chain** with the
+real contracts. It is **not deployed to Polygon Amoy or Cloud Run yet**
+(prepared, not executed; see [Status](#status)). Real run output:
+[docs/evidence/](docs/evidence/).
+
+## How a consequence travels
+
+```mermaid
+flowchart LR
+  A["Library A<br/>critical release v2.0.0"] -->|signed webhook, or a<br/>simulated event| EA["Event Adapter<br/>(backend)"]
+  EA --> DI["Dependency impact analysis<br/>version ranges, direct + transitive<br/>(backend, off-chain)"]
+  DI --> B["Project B commitment<br/>WHEN / IF evaluated off-chain<br/>maintainers notified"]
+  B -->|oracle key: trigger| ES["Escrow<br/>EscrowManager (on-chain)"]
+  ES --> PR["Contributor migration PR<br/>(GitHub metadata)"]
+  PR --> MA["Maintainer approval<br/>EIP-712 signatures by<br/>registered approvers"]
+  MA -->|release| EX["On-chain execution<br/>FundsReleased"]
+  EX -->|triggerByParent| C["Project C commitment<br/>reacts automatically"]
+```
+
+**What is off-chain and what is on-chain.** Smart contracts do **not** watch
+GitHub. The backend's event adapter receives signed webhooks (or simulated
+events), checks the facts against the GitHub API, finds the affected projects
+from the dependency graph and evaluates each commitment's WHEN/IF conditions.
+Only then does the oracle key (which holds `TRIGGER_ROLE` and nothing else)
+call `CommitmentRegistry.trigger`. Money is enforced on-chain: `EscrowManager`
+releases a milestone only with EIP-712 signatures from the commitment's
+registered approvers, and a child commitment can be started by anyone only
+once its parent's milestone is paid (`triggerByParent`).
+
+**Event provenance is never upgraded.** The journey API reports who confirmed
+each event: `GITHUB_API` (api.github.com), `LOCAL_GITHUB_STANDIN` (every local
+and test run), `ONCHAIN_SETTLEMENT` (chain reactions) or `NONE` (simulated and
+manual events). Simulated events reach the chain only on a test chain with
+`ALLOW_SIMULATED_ONCHAIN_TRIGGER=true` (refused in production and on mainnets),
+stay UNVERIFIED, and still need approver signatures before any payment.
+
+## PS-BLK-01 requirements → implementation
+
+| # | Requirement | Implementation | Verified by | Status |
+| --- | --- | --- | --- | --- |
+| R1 | Ecosystem graph: Library A and two downstream projects | `dependencies`, `events/version-impact.ts` | `ps-blk-01-scenario.e2e-spec.ts` §2–4 | Done (local) |
+| R2 | Project B WHEN/IF/THEN commitment | `commitments/commitment-rules.ts`; `CommitmentRegistry.registerWithMilestones` | scenario §6 | Done; WHEN/IF evaluated off-chain, THEN terms on-chain |
+| R3 | Testnet funds deposited into escrow | `EscrowManager.deposit`, chain listener | scenario §7 | Done on local Hardhat; Amoy not deployed |
+| R4 | Critical release in Library A (signed webhook or simulated) | `event-adapter`, `events.service.ts`, `chain-relayer.service.ts` | scenario §2–4, §8; `blockchain.e2e-spec.ts` "simulated events" | Done (local) |
+| R5 | Event adapter notifies Project B | `events.service.ts` notifications; journey `notifications` | scenario "Journey view" | Done (API); demo UI pending |
+| R6 | Per-condition WHEN/IF results | `ImpactSummary.evaluatedCommitments`; journey `conditionResults` | `journey-evidence.spec.ts`, scenario "Journey view" | Done (API); demo UI pending |
+| R7 | Contributor submits the migration PR | `migrations` | scenario §9–10 | Done |
+| R8 | Authorised maintainer approves | `approvals`, `release-signatures.service.ts`, on-chain approver check | scenario §11–13 (self, outsider, forged refused) | Done |
+| R9 | Contract releases escrow | `EscrowManager.release`, relayer | scenario §14–16 | Done (local) |
+| R10 | Second downstream commitment reacts automatically | `chain-reaction.service.ts`, `triggerByParent` | scenario §17–19 | Done (local), exactly once |
+| R11 | Enforceable, duplicate-safe | contracts (80 tests), webhook dedupe, relayer in-flight checks | contract tests, e2e | Done |
+| R12 | Pausing funding streams; succession processes | — | — | **Not implemented** (only `FUND_MIGRATION` actions exist) |
+
+The step-by-step scenario, with negative paths: [docs/ps-blk-01-scenario.md](docs/ps-blk-01-scenario.md).
+
+## What NEXORA is
 
 NEXORA is an event-driven blockchain protocol that coordinates economic
 commitments between open-source projects when upstream dependency events occur.
@@ -97,8 +161,8 @@ Not covered by automation: real screen-reader runs (NVDA, VoiceOver) and
 | Suite | Count | Runs against |
 | --- | --- | --- |
 | Contracts (`blockchain/`) | 80 | Hardhat network: security negatives, replay, reentrancy, milestone accounting invariant |
-| Backend unit | 104 | — |
-| Backend e2e | 124 | Real PostgreSQL and real Hardhat nodes (no mocked chain) |
+| Backend unit | 112 | — |
+| Backend e2e | 125 | Real PostgreSQL and real Hardhat nodes (no mocked chain) |
 | Frontend unit/component | 73 | jsdom |
 | Browser workflows (Playwright) | 12 + 18 + 10 steps | The real app; the on-chain flow and the PS-BLK-01 scenario on a local Hardhat chain |
 | Accessibility (axe-core + keyboard) | 25 screens/states, 40 checks | The real app (and the production container) |

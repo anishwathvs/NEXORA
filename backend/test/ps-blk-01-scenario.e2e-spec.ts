@@ -1122,9 +1122,36 @@ describe.skipIf(!hasTestDatabase)(
           id: ids.eventA,
           project: { id: ids.a, name: 'Library A' },
           provenance: 'GITHUB_VERIFIED',
+          // Verified by the test's GitHub stand-in, and labelled so: never "GitHub".
+          verificationAuthority: 'LOCAL_GITHUB_STANDIN',
+          verifiedVia: 'github-standin.test',
+          provenanceLabel: expect.stringContaining('local GitHub stand-in'),
           automated: true,
           severity: 'CRITICAL',
         });
+        // Project B's maintainers were notified, by event and by commitment.
+        const notified = root.notifications as {
+          type: string;
+          entityId: string;
+          recipients: number;
+        }[];
+        expect(
+          notified.find((n) => n.type === 'EVENT_AFFECTS_PROJECT')?.recipients,
+        ).toBeGreaterThan(0);
+        expect(
+          notified.find(
+            (n) => n.type === 'COMMITMENT_TRIGGERED' && n.entityId === ids.cb,
+          )?.recipients,
+        ).toBeGreaterThan(0);
+        // B's WHEN/IF results against Library A's release, condition by condition.
+        const cond = root.commitments[0].conditionResults;
+        expect(cond.eligible).toBe(true);
+        expect(
+          cond.when.map((c: { condition: string }) => c.condition),
+        ).toEqual(['upstream', 'eventType']);
+        expect(cond.if.every((c: { passed: boolean }) => c.passed)).toBe(true);
+        expect(cond.severity).toMatchObject({ passed: true });
+        expect(cond.versionCompatibility).toMatchObject({ passed: true });
         expect(
           root.impact.unaffectedProjects.map(
             (p: { projectId: string }) => p.projectId,

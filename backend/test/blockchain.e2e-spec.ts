@@ -1037,6 +1037,167 @@ describe.skipIf(!hasTestDatabase)(
       });
     });
 
+    describe('simulated events and the on-chain trigger (ALLOW_SIMULATED_ONCHAIN_TRIGGER)', () => {
+      it('sends `trigger` for a SIMULATED event only when enabled on a test chain, once, and leaves it UNVERIFIED', async () => {
+        const token = (await d.token.getAddress()).toLowerCase();
+        const sim = (
+          await h
+            .api(app, alice)
+            .post('/commitments', {
+              title: 'Simulated deprecation drill',
+              sponsorProjectId: ids.core,
+              upstreamProjectId: ids.core,
+              downstreamProjectId: ids.app,
+              trigger: { eventType: 'DEPRECATION' },
+              conditions: { requiredApprovals: 1, deadlineDays: 7 },
+              action: { amount: '5', tokenSymbol: 'tUSD', tokenAddress: token },
+            })
+            .expect(201)
+        ).body.id as string;
+        await send(
+          as(d.registry, wallets.alice),
+          'register',
+          await registerParams(alice, sim),
+        );
+        await settle();
+        const onchainSim = (await commitment(sim)).onchainId!;
+        await send(as(d.registry, wallets.alice), 'activate', onchainSim);
+        await send(as(d.escrow, wallets.alice), 'deposit', onchainSim, USDC(5));
+        await settle();
+        expect(await commitment(sim)).toMatchObject({
+          status: 'ACTIVE',
+          onchainStatus: 'ACTIVE',
+        });
+
+        const event = (
+          await h
+            .api(app, alice)
+            .post('/events', {
+              projectId: ids.core,
+              type: 'DEPRECATION',
+              severity: 'LOW',
+              title: 'Simulated: core is deprecated',
+              source: 'SIMULATED',
+              process: true,
+            })
+            .expect(201)
+        ).body;
+        expect(event.impactSummary.triggeredCommitmentIds).toContain(sim);
+        const txCount = () =>
+          prisma.client.chainTransaction.count({
+            where: { kind: 'TRIGGER', commitmentId: sim },
+          });
+
+        // Off (the default): the oracle refuses the unverified event.
+        expect(client.settings.allowSimulatedTrigger).toBe(false);
+        const off = (await relayer.tick())!.actions.find(
+          (a) => a.commitmentId === sim,
+        )!;
+        expect(off.skipped).toMatch(/UNVERIFIED/);
+        expect(await txCount()).toBe(0);
+
+        const settings = client.settings as { allowSimulatedTrigger: boolean };
+        try {
+          // On, but the process runs as production: still refused at run time.
+          settings.allowSimulatedTrigger = true;
+          const nodeEnv = process.env.NODE_ENV;
+          process.env.NODE_ENV = 'production';
+          try {
+            const prod = (await relayer.tick())!.actions.find(
+              (a) => a.commitmentId === sim,
+            )!;
+            expect(prod.skipped).toMatch(/UNVERIFIED/);
+          } finally {
+            process.env.NODE_ENV = nodeEnv;
+          }
+          expect(await txCount()).toBe(0);
+
+          // On, on the local test chain: the oracle key sends `trigger`.
+          const on = (await relayer.tick())!.actions.find(
+            (a) => a.commitmentId === sim,
+          )!;
+          expect(on).toMatchObject({
+            action: 'trigger',
+            txHash: expect.stringMatching(/^0x/),
+          });
+          // No second trigger while the first is in flight or after it lands.
+          expect(
+            (await relayer.tick())!.actions.filter(
+              (a) => a.commitmentId === sim && a.txHash,
+            ),
+          ).toEqual([]);
+          await settle();
+          await relayer.tick();
+          expect(await txCount()).toBe(1);
+          expect(await commitment(sim)).toMatchObject({
+            onchainStatus: 'TRIGGERED',
+          });
+          const chainSim =
+            await d.registry.getFunction('getCommitment')(onchainSim);
+          expect(chainSim.triggerRef).toBe(
+            `0x${String(event.id).replace(/-/g, '')}${'0'.repeat(32)}`,
+          );
+          const triggered = await prisma.client.processedLog.findFirst({
+            where: {
+              eventName: 'CommitmentTriggered',
+              detail: { contains: 'by Oracle' },
+            },
+            orderBy: { blockNumber: 'desc' },
+          });
+          expect(triggered).not.toBeNull();
+
+          // Never upgraded to verified, and the trigger is audited as simulated.
+          expect(
+            await prisma.client.event.findUniqueOrThrow({
+              where: { id: event.id },
+            }),
+          ).toMatchObject({
+            verificationStatus: 'UNVERIFIED',
+            verifiedVia: null,
+          });
+          expect(
+            await prisma.client.auditLog.count({
+              where: {
+                action: 'event.simulated_onchain_trigger',
+                entityId: sim,
+              },
+            }),
+          ).toBe(1);
+
+          // Triggering moves no money: release still needs approver signatures.
+          expect(
+            await prisma.client.execution.count({
+              where: { commitmentId: sim },
+            }),
+          ).toBe(0);
+          const account = await d.escrow.getFunction('accountOf')(onchainSim);
+          expect([account[0], account[1], account[2]]).toEqual([
+            USDC(5),
+            0n,
+            0n,
+          ]); // deposited, released, refunded
+
+          // The journey labels it as simulated, not verified.
+          const journey = (
+            await h
+              .api(app, alice)
+              .get(`/commitments/${sim}/journey`)
+              .expect(200)
+          ).body;
+          expect(journey.root).toMatchObject({
+            provenance: 'SIMULATED',
+            verificationAuthority: 'NONE',
+            provenanceLabel: expect.stringMatching(/^Simulated/),
+          });
+          expect(journey.root.commitments[0].conditionResults).toMatchObject({
+            eligible: true,
+          });
+        } finally {
+          settings.allowSimulatedTrigger = false;
+        }
+      });
+    });
+
     describe('cancellation and refund', () => {
       it('reconciles an on-chain cancel and records the refund', async () => {
         const params = await registerParams(alice, ids.c3);

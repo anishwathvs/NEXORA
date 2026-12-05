@@ -11,6 +11,7 @@ import {
   GithubService,
   type FetchResult,
 } from '../github-integration/github.service.js';
+import { OFFICIAL_GITHUB_API_HOST } from '../journey/journey-evidence.js';
 import { ChainClientService } from './chain-client.service.js';
 
 interface Verdict {
@@ -27,7 +28,9 @@ const normalizeVersion = (v: string) => v.trim().replace(/^v(?=\d)/i, '');
  * the release, advisory or archived repository named by its sourceUrl, in
  * the event's own project repository.
  *
- * - MANUAL and SIMULATED events are never verified (the sponsor can trigger from their wallet).
+ * - MANUAL and SIMULATED events are never verified. A SIMULATED event can still
+ *   start an on-chain window when ALLOW_SIMULATED_ONCHAIN_TRIGGER is on (test
+ *   chains only; see ChainRelayerService); it stays UNVERIFIED.
  * - CHAIN_REACTION events are verified when their source execution's milestone
  *   payment was settled on-chain (FundsReleased recorded by the listener).
  * - Transient failures (network, rate limits) leave the event UNVERIFIED and
@@ -43,6 +46,14 @@ export class EventVerificationService {
     private readonly chain: ChainClientService,
     private readonly audit: AuditService,
   ) {}
+
+  /** Names who answered, so a local stand-in is never reported as GitHub. */
+  private confirmedBy(): string {
+    const host = this.github.apiHost;
+    return host === OFFICIAL_GITHUB_API_HOST
+      ? '(confirmed by api.github.com)'
+      : `(confirmed by a local GitHub stand-in at ${host}, not GitHub)`;
+  }
 
   /** Verifies (once) and returns the stored status. */
   async ensureVerified(
@@ -72,6 +83,12 @@ export class EventVerificationService {
           verificationStatus: verdict.status,
           verifiedAt: new Date(),
           verificationDetail: verdict.detail.slice(0, 500),
+          verifiedVia:
+            event.source === 'GITHUB'
+              ? this.github.apiHost
+              : event.source === 'CHAIN_REACTION'
+                ? `chain:${this.chain.chainId}`
+                : null,
         },
       });
       if (updated.count === 1)
@@ -102,7 +119,7 @@ export class EventVerificationService {
         return {
           status: 'UNVERIFIED',
           detail:
-            'Simulated events are demonstrations: never verified and never trigger payments automatically',
+            'Simulated events are demonstrations: never verified; they reach the chain only on a test chain with ALLOW_SIMULATED_ONCHAIN_TRIGGER, and payment still needs approver signatures',
         };
       case 'CHAIN_REACTION':
         return this.checkChainReaction(event);
@@ -211,7 +228,7 @@ export class EventVerificationService {
         }
         return {
           status: 'VERIFIED',
-          detail: `GitHub release ${release.data.tagName} is published`,
+          detail: `Release ${release.data.tagName} is published ${this.confirmedBy()}`,
         };
       }
       case 'SECURITY_ADVISORY': {
@@ -247,7 +264,7 @@ export class EventVerificationService {
           };
         return {
           status: 'VERIFIED',
-          detail: `Advisory ${ref.ghsaId} is published (${reported})`,
+          detail: `Advisory ${ref.ghsaId} is published (${reported}) ${this.confirmedBy()}`,
         };
       }
       case 'DEPRECATION':
@@ -259,7 +276,7 @@ export class EventVerificationService {
         return repo.data.archived
           ? {
               status: 'VERIFIED',
-              detail: `Repository ${ref.fullName} is archived`,
+              detail: `Repository ${ref.fullName} is archived ${this.confirmedBy()}`,
             }
           : {
               status: 'FAILED',

@@ -2,6 +2,11 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import type { Event, Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { EscrowService } from '../escrow/escrow.service.js';
+import {
+  conditionResults,
+  provenanceLabel,
+  verificationAuthority,
+} from './journey-evidence.js';
 
 /** Where a fact came from, as shown to people. Never upgraded by the UI. */
 export type Provenance =
@@ -114,8 +119,27 @@ export class JourneyService {
     if (depth < MAX_DEPTH)
       for (const c of e.triggeredCommitments) {
         if (budget.commitments >= MAX_COMMITMENTS) break;
-        commitments.push(await this.commitmentNode(c.id, depth + 1, budget));
+        const node = await this.commitmentNode(c.id, depth + 1, budget);
+        // The stored WHEN/IF evaluation of this commitment against this event.
+        node.conditionResults = conditionResults(e.impactSummary, c.id);
+        commitments.push(node);
       }
+    // Who was told: notifications about this event and the commitments it
+    // triggered, as counts per type (no recipient identities).
+    const notified = await this.prisma.client.notification.groupBy({
+      by: ['type', 'entityType', 'entityId'],
+      where: {
+        OR: [
+          { entityType: 'Event', entityId: e.id },
+          {
+            entityType: 'Commitment',
+            entityId: { in: e.triggeredCommitments.map((c) => c.id) },
+          },
+        ],
+      },
+      _count: { _all: true },
+      _min: { createdAt: true },
+    });
     return {
       kind: 'event',
       id: e.id,
@@ -129,6 +153,17 @@ export class JourneyService {
       source: e.source,
       sourceUrl: e.sourceUrl,
       provenance: eventProvenance(e),
+      /** Who confirmed the facts; a local GitHub stand-in is never GITHUB_API. */
+      verificationAuthority: verificationAuthority(e),
+      verifiedVia: e.verifiedVia,
+      provenanceLabel: provenanceLabel(e),
+      notifications: notified.map((n) => ({
+        type: n.type,
+        entityType: n.entityType,
+        entityId: n.entityId,
+        recipients: n._count._all,
+        firstSentAt: n._min.createdAt,
+      })),
       /** No registering user: created by the webhook adapter or the reaction engine. */
       automated: e.registeredById === null,
       registeredBy: e.registeredBy,

@@ -70,6 +70,13 @@ export interface ChainSettings {
   /** 0 disables the background timers (listener and relayer run on demand). */
   pollIntervalMs: number;
   logBlockRange: number;
+  /**
+   * Lets the event oracle send `trigger` for a SIMULATED event (the event stays
+   * UNVERIFIED and is labelled simulated). Off by default; refused in production
+   * and on any chain outside TEST_CHAIN_IDS. Release still needs the registered
+   * approvers' EIP-712 signatures and a funded escrow.
+   */
+  allowSimulatedTrigger: boolean;
   /** TRIGGER_ROLE key: may only start settlement windows. */
   oraclePrivateKey?: string;
   /** Holds no authority: submits releases and chain-reaction triggers. */
@@ -152,9 +159,29 @@ function parseChainSettings(
     throw new Error('FAUCET_AMOUNT must be a positive decimal amount');
   }
 
+  const allowSimulatedRaw =
+    optionalString(config.ALLOW_SIMULATED_ONCHAIN_TRIGGER) ?? 'false';
+  if (allowSimulatedRaw !== 'true' && allowSimulatedRaw !== 'false') {
+    throw new Error(
+      'ALLOW_SIMULATED_ONCHAIN_TRIGGER must be "true" or "false"',
+    );
+  }
+  const allowSimulatedTrigger = allowSimulatedRaw === 'true';
+  if (allowSimulatedTrigger && nodeEnv === 'production') {
+    throw new Error(
+      'ALLOW_SIMULATED_ONCHAIN_TRIGGER is not allowed in production',
+    );
+  }
+  if (allowSimulatedTrigger && !TEST_CHAIN_IDS.includes(chainId)) {
+    throw new Error(
+      `ALLOW_SIMULATED_ONCHAIN_TRIGGER is only allowed on test chains (${TEST_CHAIN_IDS.join(', ')})`,
+    );
+  }
+
   const settings: ChainSettings = {
     enabled,
     chainId,
+    allowSimulatedTrigger,
     rpcUrl,
     registryAddress: optionalAddress(
       config.COMMITMENT_REGISTRY_ADDRESS,

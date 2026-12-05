@@ -72,6 +72,7 @@ server with a clear error.
 | `ORACLE_PRIVATE_KEY` | no | — | **Secret.** Event oracle; must hold `TRIGGER_ROLE` and no admin role. Without it, no oracle triggers |
 | `RELAYER_PRIVATE_KEY` | no | — | **Secret.** Submits `triggerByParent` and releases; must hold no role. Must differ from the oracle key in production |
 | `FAUCET_PRIVATE_KEY` | no | — | **Secret.** MockERC20 owner; refused unless `CHAIN_ID` is 80002, 31337 or 1337 |
+| `ALLOW_SIMULATED_ONCHAIN_TRIGGER` | no | `false` | `true` lets the event oracle send `trigger` for a SIMULATED event. Refused at start-up when `NODE_ENV=production` or `CHAIN_ID` is not 80002, 31337 or 1337, and re-checked by the relayer on every run. The event stays UNVERIFIED and the trigger is audited (`event.simulated_onchain_trigger`); release still needs the registered approvers' EIP-712 signatures and a funded escrow |
 | `FAUCET_AMOUNT` | no | `1000` | Whole tokens minted per faucet request |
 | `FAUCET_COOLDOWN_SECONDS` | no | `3600` | Per-user faucet cooldown |
 
