@@ -207,5 +207,5 @@ keystore for private keys.
 - [GitHub event adapter](docs/event-adapter.md) — signed webhooks, simulated events, version-aware impact
 - [Repository verification](docs/repository-verification.md) — exists / accessible / controlled, and the evidence for each
 - [Blockchain integration](docs/blockchain-integration.md) — contract events, approval signatures, listener, oracle/relayer, wallet flows
-- [Cloud Run deployment](docs/cloud-run.md) — single container (app + API), Secret Manager, one command
+- [Cloud Run deployment](docs/cloud-run.md) — prepared, not deployed: architecture, Cloud SQL, Secret Manager, exact commands, migration job, cost estimate, risks
 - [Polygon Amoy runbook](docs/amoy-deployment.md) — deployment, verification and the real testnet workflow (not yet executed)

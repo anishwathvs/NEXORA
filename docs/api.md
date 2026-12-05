@@ -1,7 +1,8 @@
 # REST API
 
-Base URL: `http://localhost:4000/api`. Every route except `GET /health`,
-`POST /auth/nonce` and `POST /auth/verify` requires `Authorization: Bearer <token>`.
+Base URL: `http://localhost:4000/api`. Every route except the health routes,
+`POST /auth/nonce`, `POST /auth/verify` and the signed `POST /webhooks/github`
+requires `Authorization: Bearer <token>`.
 
 Conventions
 - Bodies and queries are validated with Zod; violations return `400` with a
@@ -15,6 +16,14 @@ Conventions
   (`AUTH_RATE_LIMIT_PER_MINUTE`, default 20) and answer `429` beyond it.
 - CORS allows only the exact origins in `CORS_ORIGINS`, methods
   `GET POST PATCH DELETE` and headers `Content-Type`, `Authorization`.
+
+## Health
+
+| Method | Path | Access | Notes |
+| --- | --- | --- | --- |
+| GET | `/health` | public | Always 200: `status` `ok` or `degraded`, uptime, `database { configured, reachable }` (no host names in production) |
+| GET | `/health/live` | public | Liveness: 200 while the process answers; never touches the database |
+| GET | `/health/ready` | public | Readiness: 200 when PostgreSQL answers, else 503 (`Database not configured` / `Database unreachable`). Cloud Run's startup probe uses it |
 
 ## Authentication & users
 

@@ -1,10 +1,16 @@
+# Build context for the Dockerfile: only frontend/ and backend/ are needed.
 **/node_modules
 **/dist
 **/.env
 **/.env.*
 !**/.env.example
+**/*.pem
+**/*.key
 .git
 blockchain
 docs
-frontend/e2e/screenshots
+scripts
+frontend/e2e
+backend/test
+backend/coverage
 backend/src/generated

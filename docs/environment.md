@@ -37,7 +37,9 @@ server with a clear error.
 | `PORT` | no | `4000` | HTTP port |
 | `API_PREFIX` | no | `api` | Global route prefix |
 | `CORS_ORIGINS` | no | `http://localhost:5173` | Comma-separated exact origins (no wildcards, no paths) |
-| `DATABASE_URL` | for DB access | — | `postgresql://USER:PASSWORD@HOST:PORT/DB?schema=public` |
+| `DATABASE_URL` | for DB access | — | `postgresql://USER:PASSWORD@HOST:PORT/DB?schema=public`. Cloud SQL from Cloud Run: `postgresql://USER:PASSWORD@localhost/DB?host=/cloudsql/PROJECT:REGION:INSTANCE` (Unix socket) |
+| `DATABASE_POOL_MAX` | no | `10` | Most PostgreSQL connections one instance opens (1–100). Keep max instances × this, plus one for migrations, below the server's `max_connections` |
+| `STATIC_DIR` | no | — (`/app/frontend/dist` in the image) | Serve the built frontend from this directory (single-container deployments) |
 | `TEST_DATABASE_URL` | for e2e tests | — | Disposable database for e2e suites (name must contain `test`; it is truncated) |
 | `JWT_SECRET` | **yes** | — | Access-token signing secret, ≥ 32 characters |
 | `JWT_EXPIRES_IN_SECONDS` | no | `43200` | Access-token lifetime |
@@ -76,7 +78,8 @@ responses. `GET /api/chain/config` returns only public values.
 
 `DATABASE_URL` is read by both the Prisma CLI (`prisma.config.ts`) and the API.
 The API starts without it and reports `database.configured: false` on
-`/api/health`.
+`/api/health`; `/api/health/ready` answers 503 until the database answers.
+The container never applies migrations on its own (see docs/cloud-run.md).
 
 ## Blockchain — `blockchain/.env`
 

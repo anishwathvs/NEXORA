@@ -33,8 +33,17 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     this.exposeErrors =
       config.get('NODE_ENV', { infer: true }) !== 'production';
     const connectionString = config.get('DATABASE_URL', { infer: true });
+    // Bounded pool: Cloud SQL tiers allow few connections, shared by every
+    // instance. Fail fast when the server cannot be reached.
     this.prisma = connectionString
-      ? new PrismaClient({ adapter: new PrismaPg({ connectionString }) })
+      ? new PrismaClient({
+          adapter: new PrismaPg({
+            connectionString,
+            max: config.get('DATABASE_POOL_MAX', { infer: true }),
+            connectionTimeoutMillis: 10_000,
+            idleTimeoutMillis: 30_000,
+          }),
+        })
       : null;
   }
 

@@ -35,3 +35,6 @@ Thumbs.db
 
 # Browser check output
 frontend/e2e/screenshots/
+
+# Filled-in Cloud Run service definition (the template is committed)
+deploy/cloud-run/service.yaml

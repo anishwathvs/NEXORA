@@ -1,4 +1,4 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
 import { Public } from '../common/auth/decorators.js';
 import {
   PrismaService,
@@ -18,6 +18,7 @@ export interface HealthResponse {
 export class HealthController {
   constructor(private readonly prisma: PrismaService) {}
 
+  /** Overall state, always 200 so monitoring can read why it is degraded. */
   @Get()
   async check(): Promise<HealthResponse> {
     const database = await this.prisma.getStatus();
@@ -28,5 +29,28 @@ export class HealthController {
       timestamp: new Date().toISOString(),
       database,
     };
+  }
+
+  /** Liveness: the process answers. Never touches the database. */
+  @Get('live')
+  live(): { status: 'ok' } {
+    return { status: 'ok' };
+  }
+
+  /**
+   * Readiness: 503 until PostgreSQL is configured and answers, so Cloud Run's
+   * startup probe keeps traffic on the previous revision when the database
+   * is unreachable.
+   */
+  @Get('ready')
+  async ready(): Promise<{ status: 'ready' }> {
+    const database = await this.prisma.getStatus();
+    if (!database.reachable)
+      throw new ServiceUnavailableException(
+        database.configured
+          ? 'Database unreachable'
+          : 'Database not configured',
+      );
+    return { status: 'ready' };
   }
 }

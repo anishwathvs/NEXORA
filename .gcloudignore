@@ -1,11 +1,21 @@
 # Files Cloud Build never needs (keeps uploads small and secrets out).
+# `gcloud builds submit` / `gcloud run deploy --source` read this file; the
+# image itself is limited further by .dockerignore.
 .git
+.gitignore
 **/node_modules
 **/dist
 **/.env
 **/.env.*
 !**/.env.example
-blockchain/artifacts
-blockchain/cache
-frontend/e2e/screenshots
-backend/src/generated
+**/*.pem
+**/*.key
+# The Hardhat workspace holds deployment tooling and keystores, never needed
+# to build the app image.
+blockchain/
+docs/
+scripts/
+frontend/e2e/
+backend/test/
+backend/coverage/
+backend/src/generated/

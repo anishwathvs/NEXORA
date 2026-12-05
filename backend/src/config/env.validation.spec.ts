@@ -11,6 +11,7 @@ describe('validateEnv', () => {
       API_PREFIX: 'api',
       CORS_ORIGINS: ['http://localhost:5173'],
       DATABASE_URL: undefined,
+      DATABASE_POOL_MAX: 10,
       POLYGON_AMOY_RPC_URL: undefined,
       CHAIN_ID: 80002,
       JWT_SECRET: SECRET,
@@ -55,18 +56,40 @@ describe('validateEnv', () => {
     });
 
     it('requires RPC and contract addresses when enabled, and lower-cases addresses', () => {
-      expect(() => validateEnv({ JWT_SECRET: SECRET, BLOCKCHAIN_ENABLED: 'true' })).toThrow(
+      expect(() =>
+        validateEnv({ JWT_SECRET: SECRET, BLOCKCHAIN_ENABLED: 'true' }),
+      ).toThrow(
         /CHAIN_RPC_URL, COMMITMENT_REGISTRY_ADDRESS, ESCROW_MANAGER_ADDRESS/,
       );
-      const { CHAIN } = validateEnv({ ...enabled, CHAIN_FINALITY: '3', CHAIN_START_BLOCK: '42' });
-      expect(CHAIN).toMatchObject({ enabled: true, escrowAddress: ADDR_B, finality: 3, startBlock: 42 });
+      const { CHAIN } = validateEnv({
+        ...enabled,
+        CHAIN_FINALITY: '3',
+        CHAIN_START_BLOCK: '42',
+      });
+      expect(CHAIN).toMatchObject({
+        enabled: true,
+        escrowAddress: ADDR_B,
+        finality: 3,
+        startBlock: 42,
+      });
     });
 
     it('rejects malformed values without echoing secrets', () => {
-      expect(() => validateEnv({ ...enabled, COMMITMENT_REGISTRY_ADDRESS: `0x${'0'.repeat(40)}` })).toThrow(/non-zero/);
-      expect(() => validateEnv({ ...enabled, ESCROW_MANAGER_ADDRESS: ADDR_A })).toThrow(/must differ/);
-      expect(() => validateEnv({ ...enabled, CHAIN_FINALITY: 'soon' })).toThrow(/CHAIN_FINALITY/);
-      expect(() => validateEnv({ ...enabled, CHAIN_RPC_URL: 'ftp://x' })).toThrow(/CHAIN_RPC_URL/);
+      expect(() =>
+        validateEnv({
+          ...enabled,
+          COMMITMENT_REGISTRY_ADDRESS: `0x${'0'.repeat(40)}`,
+        }),
+      ).toThrow(/non-zero/);
+      expect(() =>
+        validateEnv({ ...enabled, ESCROW_MANAGER_ADDRESS: ADDR_A }),
+      ).toThrow(/must differ/);
+      expect(() => validateEnv({ ...enabled, CHAIN_FINALITY: 'soon' })).toThrow(
+        /CHAIN_FINALITY/,
+      );
+      expect(() =>
+        validateEnv({ ...enabled, CHAIN_RPC_URL: 'ftp://x' }),
+      ).toThrow(/CHAIN_RPC_URL/);
       let message = '';
       try {
         validateEnv({ ...enabled, RELAYER_PRIVATE_KEY: 'secret-value-123' });
@@ -79,23 +102,42 @@ describe('validateEnv', () => {
 
     it('refuses the same oracle and relayer key in production', () => {
       const keys = { ORACLE_PRIVATE_KEY: KEY, RELAYER_PRIVATE_KEY: KEY };
-      expect(() => validateEnv({ ...enabled, ...keys, NODE_ENV: 'production' })).toThrow(/different keys/);
-      expect(validateEnv({ ...enabled, ...keys }).CHAIN.relayerPrivateKey).toBe(KEY);
+      expect(() =>
+        validateEnv({ ...enabled, ...keys, NODE_ENV: 'production' }),
+      ).toThrow(/different keys/);
+      expect(validateEnv({ ...enabled, ...keys }).CHAIN.relayerPrivateKey).toBe(
+        KEY,
+      );
     });
 
     it('allows the faucet only on test chains', () => {
-      expect(() => validateEnv({ ...enabled, CHAIN_ID: '137', FAUCET_PRIVATE_KEY: KEY })).toThrow(/test chains/);
-      expect(validateEnv({ ...enabled, CHAIN_ID: '31337', FAUCET_PRIVATE_KEY: KEY }).CHAIN.faucetPrivateKey).toBe(KEY);
+      expect(() =>
+        validateEnv({ ...enabled, CHAIN_ID: '137', FAUCET_PRIVATE_KEY: KEY }),
+      ).toThrow(/test chains/);
+      expect(
+        validateEnv({ ...enabled, CHAIN_ID: '31337', FAUCET_PRIVATE_KEY: KEY })
+          .CHAIN.faucetPrivateKey,
+      ).toBe(KEY);
     });
   });
 
   it('rejects wildcard or malformed CORS origins', () => {
-    expect(() => validateEnv({ JWT_SECRET: SECRET, CORS_ORIGINS: '*' })).toThrow();
-    expect(() => validateEnv({ JWT_SECRET: SECRET, CORS_ORIGINS: 'https://*.example.com' })).toThrow();
+    expect(() =>
+      validateEnv({ JWT_SECRET: SECRET, CORS_ORIGINS: '*' }),
+    ).toThrow();
+    expect(() =>
+      validateEnv({
+        JWT_SECRET: SECRET,
+        CORS_ORIGINS: 'https://*.example.com',
+      }),
+    ).toThrow();
   });
 
   it('derives the sign-in domain from the first CORS origin', () => {
-    const env = validateEnv({ JWT_SECRET: SECRET, CORS_ORIGINS: 'https://app.example.com/' });
+    const env = validateEnv({
+      JWT_SECRET: SECRET,
+      CORS_ORIGINS: 'https://app.example.com/',
+    });
     expect(env.AUTH_URI).toBe('https://app.example.com');
     expect(env.AUTH_DOMAIN).toBe('app.example.com');
   });
@@ -138,6 +180,14 @@ describe('validateEnv', () => {
     expect(() =>
       validateEnv({ JWT_SECRET: SECRET, DATABASE_URL: 'mysql://localhost/db' }),
     ).toThrow(/DATABASE_URL/);
+    for (const DATABASE_POOL_MAX of ['0', '101', 'ten'])
+      expect(() =>
+        validateEnv({ JWT_SECRET: SECRET, DATABASE_POOL_MAX }),
+      ).toThrow(/DATABASE_POOL_MAX/);
+    expect(
+      validateEnv({ JWT_SECRET: SECRET, DATABASE_POOL_MAX: '4' })
+        .DATABASE_POOL_MAX,
+    ).toBe(4);
     expect(() =>
       validateEnv({ JWT_SECRET: SECRET, NODE_ENV: 'staging' }),
     ).toThrow(/NODE_ENV/);

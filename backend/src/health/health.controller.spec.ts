@@ -37,4 +37,27 @@ describe('HealthController', () => {
     expect(result.status).toBe('ok');
     expect(result.service).toBe('nexora-backend');
   });
+
+  it('is live without asking the database', async () => {
+    const controller = await createController({
+      configured: false,
+      reachable: false,
+    });
+    expect(controller.live()).toEqual({ status: 'ok' });
+  });
+
+  it('is ready only when the database answers', async () => {
+    await expect(
+      (await createController({ configured: false, reachable: false })).ready(),
+    ).rejects.toMatchObject({
+      status: 503,
+      message: 'Database not configured',
+    });
+    await expect(
+      (await createController({ configured: true, reachable: false })).ready(),
+    ).rejects.toMatchObject({ status: 503, message: 'Database unreachable' });
+    await expect(
+      (await createController({ configured: true, reachable: true })).ready(),
+    ).resolves.toEqual({ status: 'ready' });
+  });
 });

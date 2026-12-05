@@ -14,6 +14,11 @@ export interface EnvironmentVariables {
   API_PREFIX: string;
   CORS_ORIGINS: string[];
   DATABASE_URL?: string;
+  /**
+   * Most PostgreSQL connections one instance may open (pg pool size). Keep
+   * instances × this below the server's max_connections.
+   */
+  DATABASE_POOL_MAX: number;
   POLYGON_AMOY_RPC_URL?: string;
   CHAIN_ID: number;
   JWT_SECRET: string;
@@ -138,7 +143,10 @@ function parseChainSettings(
     finality = confirmations;
   }
   const faucetAmount = optionalString(config.FAUCET_AMOUNT) ?? '1000';
-  if (!/^\d{1,12}(\.\d{1,18})?$/.test(faucetAmount) || Number(faucetAmount) <= 0) {
+  if (
+    !/^\d{1,12}(\.\d{1,18})?$/.test(faucetAmount) ||
+    Number(faucetAmount) <= 0
+  ) {
     throw new Error('FAUCET_AMOUNT must be a positive decimal amount');
   }
 
@@ -213,9 +221,7 @@ function parseChainSettings(
       .filter(([, value]) => !value)
       .map(([name]) => name);
     if (missing.length > 0) {
-      throw new Error(
-        `BLOCKCHAIN_ENABLED=true requires ${missing.join(', ')}`,
-      );
+      throw new Error(`BLOCKCHAIN_ENABLED=true requires ${missing.join(', ')}`);
     }
     if (settings.registryAddress === settings.escrowAddress) {
       throw new Error(
@@ -263,6 +269,22 @@ function parsePositiveInt(
   if (!Number.isInteger(value) || value < 1) {
     throw new Error(
       `${name} must be a positive integer (received ${JSON.stringify(raw)})`,
+    );
+  }
+  return value;
+}
+
+function parseBoundedInt(
+  raw: unknown,
+  name: string,
+  fallback: number,
+  min: number,
+  max: number,
+): number {
+  const value = parsePositiveInt(raw, name, fallback);
+  if (value < min || value > max) {
+    throw new Error(
+      `${name} must be between ${min} and ${max} (received ${value})`,
     );
   }
   return value;
@@ -356,6 +378,13 @@ export function validateEnv(
     API_PREFIX: apiPrefix,
     CORS_ORIGINS: corsOrigins,
     DATABASE_URL: databaseUrl,
+    DATABASE_POOL_MAX: parseBoundedInt(
+      config.DATABASE_POOL_MAX,
+      'DATABASE_POOL_MAX',
+      10,
+      1,
+      100,
+    ),
     POLYGON_AMOY_RPC_URL: optionalString(config.POLYGON_AMOY_RPC_URL),
     CHAIN_ID: chainId,
     JWT_SECRET: jwtSecret,
