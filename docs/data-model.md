@@ -18,7 +18,7 @@ Project ─< Commitment (sponsor / upstream / downstream) ─┬─< EscrowRecor
 | --- | --- | --- |
 | `User` | Wallet-identified account, platform `role` (`USER`/`ADMIN`) | unique `walletAddress` (lower-case, CHECK format), unique `githubUsername`, `email` |
 | `AuthNonce` | Single-use sign-in challenge | unique `nonce`; `usedAt`, `expiresAt` |
-| `Project` | Open-source project registered by GitHub URL | unique `githubFullName`; unique (`ecosystem`, `packageName`); `status` ACTIVE/ARCHIVED |
+| `Project` | Open-source project registered by GitHub URL | unique `githubFullName`; unique (`ecosystem`, `packageName`); `status` ACTIVE/ARCHIVED; `webhookSecretVersion` (default 1) selects the derived GitHub webhook secret, increased by rotation |
 | `Maintainer` | Project membership with `role` OWNER/MAINTAINER | unique (`projectId`, `userId`) |
 | `Dependency` | Edge: downstream depends on upstream | unique (`upstream`, `downstream`); CHECK no self-edge; cycles rejected in the service |
 | `Commitment` | WHEN (`triggerEventType`) / IF (`minSeverity`, `requireMajorVersionBump`, `requireFullFunding`, `requiredApprovals`, `deadlineDays`) / THEN (`actionType`, `amount`, `tokenSymbol`, recipient). `status`, `fundingStatus`, `fundedAmount`, lifecycle timestamps | FK to the `Dependency` it covers; CHECKs: amount > 0, approvals 1–10, deadline 1–365 days, upstream ≠ downstream |

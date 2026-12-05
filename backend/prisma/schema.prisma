@@ -318,22 +318,25 @@ model Project {
   status         ProjectStatus @default(ACTIVE)
 
   /// What the GitHub API said about the repository (see RepositoryCheckStatus).
-  repositoryStatus    RepositoryCheckStatus @default(NOT_CHECKED)
+  repositoryStatus     RepositoryCheckStatus @default(NOT_CHECKED)
   /// GitHub's numeric repository id: survives renames, identifies webhooks.
-  githubRepoId        BigInt?               @unique
-  repositoryPrivate   Boolean?
-  repositoryArchived  Boolean?
-  defaultBranch       String?               @db.VarChar(255)
-  repositoryCheckedAt DateTime?
-  repositoryDetail    String?               @db.VarChar(500)
+  githubRepoId         BigInt?               @unique
+  repositoryPrivate    Boolean?
+  repositoryArchived   Boolean?
+  defaultBranch        String?               @db.VarChar(255)
+  repositoryCheckedAt  DateTime?
+  repositoryDetail     String?               @db.VarChar(500)
   /// Whether someone in this project proved control of the repository.
-  ownershipStatus     OwnershipStatus       @default(UNVERIFIED)
-  ownershipMethod     OwnershipMethod?
-  ownershipVerifiedAt DateTime?
-  ownershipDetail     String?               @db.VarChar(500)
-  ownerId             String                @db.Uuid
-  createdAt           DateTime              @default(now())
-  updatedAt           DateTime              @updatedAt
+  ownershipStatus      OwnershipStatus       @default(UNVERIFIED)
+  ownershipMethod      OwnershipMethod?
+  ownershipVerifiedAt  DateTime?
+  ownershipDetail      String?               @db.VarChar(500)
+  /// Generation of the project's GitHub webhook secret (derived from the
+  /// server's master secret); rotating it invalidates the previous one.
+  webhookSecretVersion Int                   @default(1)
+  ownerId              String                @db.Uuid
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
 
   owner                User              @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Restrict)
   maintainers          Maintainer[]

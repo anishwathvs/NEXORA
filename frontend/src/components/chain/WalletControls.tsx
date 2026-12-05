@@ -14,8 +14,10 @@ export function NetworkBadge() {
   const label = `${w.chain.chainName} · ${w.chain.chainId}`
   if (!w.enabled)
     return (
-      <Badge tone="outline" className="hidden sm:inline-flex" title="On-chain escrow is not configured on this server">
-        {label} · off-chain only
+      // No network name in the badge itself: nothing runs on that chain, so a
+      // public deployment must not read as connected to it.
+      <Badge tone="outline" className="hidden sm:inline-flex" title={`On-chain escrow (${label}) is not configured on this server`}>
+        Off-chain only
       </Badge>
     )
   if (!w.available || !w.account || w.walletChainId === null)

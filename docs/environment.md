@@ -40,6 +40,7 @@ server with a clear error.
 | `DATABASE_URL` | for DB access | — | `postgresql://USER:PASSWORD@HOST:PORT/DB?schema=public`. Cloud SQL from Cloud Run: `postgresql://USER:PASSWORD@localhost/DB?host=/cloudsql/PROJECT:REGION:INSTANCE` (Unix socket) |
 | `DATABASE_POOL_MAX` | no | `10` | Most PostgreSQL connections one instance opens (1–100). Keep max instances × this, plus one for migrations, below the server's `max_connections` |
 | `STATIC_DIR` | no | — (`/app/frontend/dist` in the image) | Serve the built frontend from this directory (single-container deployments) |
+| `LOG_FORMAT` | no | text | `json`: one JSON object per log line with a Cloud Logging `severity`, no colour codes. The container image sets it |
 | `TEST_DATABASE_URL` | for e2e tests | — | Disposable database for e2e suites (name must contain `test`; it is truncated) |
 | `JWT_SECRET` | **yes** | — | Access-token signing secret, ≥ 32 characters |
 | `JWT_EXPIRES_IN_SECONDS` | no | `43200` | Access-token lifetime |
@@ -47,8 +48,9 @@ server with a clear error.
 | `ADMIN_WALLET_ADDRESSES` | no | — | Comma-separated wallets granted the `ADMIN` role on sign-in (the only way to become admin) |
 | `AUTH_URI` | no | first `CORS_ORIGINS` entry | URI written into the sign-in message |
 | `AUTH_DOMAIN` | no | host of `AUTH_URI` | Domain written into the sign-in message; wallets show it to the user |
-| `AUTH_RATE_LIMIT_PER_MINUTE` | no | `20` | Requests per client IP per minute to `/auth/nonce` and `/auth/verify` |
-| `TRUST_PROXY` | no | `false` | `true` only behind one trusted reverse proxy, so rate limits use the forwarded client IP |
+| `AUTH_RATE_LIMIT_PER_MINUTE` | no | `20` | Requests per client IP per minute to `/auth/nonce` and `/auth/verify` (each counted separately) |
+| `API_RATE_LIMIT_PER_MINUTE` | no | `600` | Requests per client IP per minute across the whole API, webhooks included; health checks are exempt. Counted in memory, so per instance |
+| `TRUST_PROXY` | no | `false` | `true` only behind one trusted reverse proxy, so rate limits use the forwarded client IP and HSTS is sent when the proxy reports HTTPS |
 | `GITHUB_API_URL` | no | `https://api.github.com` | GitHub REST API base URL |
 | `GITHUB_TOKEN` | no | — | GitHub token, read-only use: higher rate limits and reading private repositories. What this token may do is never treated as a user's ownership of a repository |
 | `GITHUB_REQUIRE_REPOSITORY` | no | `false` | `true`: refuse to register a repository GitHub does not find (400), or cannot be checked (503). `false`: register it with status NOT_FOUND / UNAVAILABLE, shown in the UI |

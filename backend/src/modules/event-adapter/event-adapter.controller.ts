@@ -5,6 +5,7 @@ import {
   HttpCode,
   Post,
   Req,
+  ServiceUnavailableException,
   type RawBodyRequest,
 } from '@nestjs/common';
 import type { Request } from 'express';
@@ -53,27 +54,55 @@ export class EventAdapterController {
   @Get('projects/:id/webhook')
   async settings(@CurrentUser() user: AuthUser, @IdParam() id: string) {
     await this.access.assertCanManage(id, user, { requireActive: false });
-    const deliveries = await this.prisma.client.webhookDelivery.findMany({
-      where: { projectId: id },
-      orderBy: { receivedAt: 'desc' },
-      take: 20,
-      select: {
-        deliveryId: true,
-        eventName: true,
-        action: true,
-        status: true,
-        detail: true,
-        eventId: true,
-        attempts: true,
-        receivedAt: true,
-      },
-    });
+    return this.describe(id);
+  }
+
+  /**
+   * Issues a new webhook secret for the project (its maintainers only). The
+   * old secret stops working at once; the repository's webhook must be
+   * updated with the new one.
+   */
+  @Post('projects/:id/webhook/rotate-secret')
+  @HttpCode(200)
+  async rotateSecret(@CurrentUser() user: AuthUser, @IdParam() id: string) {
+    await this.access.assertCanManage(id, user, { requireActive: false });
+    if (!this.adapter.enabled)
+      throw new ServiceUnavailableException(
+        'GitHub webhooks are not configured on this server (GITHUB_WEBHOOK_SECRET)',
+      );
+    await this.adapter.rotateSecret(id, user.id);
+    return this.describe(id);
+  }
+
+  private async describe(id: string) {
+    const [project, deliveries] = await Promise.all([
+      this.prisma.client.project.findUniqueOrThrow({
+        where: { id },
+        select: { id: true, webhookSecretVersion: true },
+      }),
+      this.prisma.client.webhookDelivery.findMany({
+        where: { projectId: id },
+        orderBy: { receivedAt: 'desc' },
+        take: 20,
+        select: {
+          deliveryId: true,
+          eventName: true,
+          action: true,
+          status: true,
+          detail: true,
+          eventId: true,
+          attempts: true,
+          receivedAt: true,
+        },
+      }),
+    ]);
     return {
       enabled: this.adapter.enabled,
       path: '/api/webhooks/github',
       contentType: 'application/json',
       events: WEBHOOK_EVENTS,
-      secret: this.adapter.secretFor(id),
+      secret: this.adapter.secretFor(project),
+      secretVersion: project.webhookSecretVersion,
       deliveries,
     };
   }

@@ -6,11 +6,17 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module.js';
 import { applyHttpSecurity } from './common/http/security.js';
 import { serveStaticSite } from './common/http/static-site.js';
+import { createLogger } from './common/logging/cloud-logger.js';
 import type { EnvironmentVariables } from './config/env.validation.js';
 
 async function bootstrap(): Promise<void> {
   // rawBody: the GitHub webhook signature is checked over the exact bytes received.
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
+  // LOG_FORMAT=json (set in the container image): structured logs for Cloud Logging.
+  const logger = createLogger(process.env['LOG_FORMAT']);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    rawBody: true,
+    ...(logger ? { logger } : {}),
+  });
   const config = app.get(ConfigService<EnvironmentVariables, true>);
 
   const prefix = config.get('API_PREFIX', { infer: true });

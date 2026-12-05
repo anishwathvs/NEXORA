@@ -1,6 +1,7 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { QueryView } from '../../components/QueryView'
 import { Alert, Badge, Button, Card, CardBody, CardHeader, DescriptionList, LoadingRows } from '../../components/ui'
 import { projectsApi } from '../../lib/api/projects'
@@ -16,7 +17,19 @@ const STATUS_TONE = { PROCESSED: 'success', IGNORED: 'outline', FAILED: 'danger'
  */
 export function WebhookCard({ projectId, repository }: { projectId: string; repository: string }) {
   const [reveal, setReveal] = useState(false)
+  const [confirmRotate, setConfirmRotate] = useState(false)
+  const [rotated, setRotated] = useState(false)
+  const qc = useQueryClient()
   const q = useQuery({ queryKey: queryKeys.projects.webhook(projectId), queryFn: () => projectsApi.webhook(projectId) })
+  const rotate = useMutation({
+    mutationFn: () => projectsApi.rotateWebhookSecret(projectId),
+    onSuccess: (settings) => {
+      qc.setQueryData(queryKeys.projects.webhook(projectId), settings)
+      setConfirmRotate(false)
+      setRotated(true)
+      setReveal(true)
+    },
+  })
   return (
     <Card>
       <CardHeader title="GitHub event adapter" description="Releases and security advisories from GitHub, delivered automatically" />
@@ -47,11 +60,33 @@ export function WebhookCard({ projectId, repository }: { projectId: string; repo
                         <Button size="sm" variant="secondary" onClick={() => setReveal((r) => !r)} aria-pressed={reveal}>
                           {reveal ? 'Hide secret' : 'Show secret'}
                         </Button>
+                        <Button size="sm" variant="secondary" onClick={() => setConfirmRotate(true)}>
+                          Rotate secret
+                        </Button>
                       </span>
                     ),
                   },
                 ]}
               />
+              {rotated ? (
+                <Alert tone="warning" title="New secret issued">
+                  The previous secret no longer works. Paste the new secret into the webhook settings of {repository} on GitHub, or its deliveries will be rejected.
+                </Alert>
+              ) : null}
+              <ConfirmDialog
+                open={confirmRotate}
+                title="Rotate the webhook secret?"
+                confirmLabel="Rotate secret"
+                danger
+                pending={rotate.isPending}
+                error={rotate.error}
+                onConfirm={() => rotate.mutate()}
+                onClose={() => setConfirmRotate(false)}
+              >
+                <p>
+                  NEXORA will issue a new secret for {repository} and reject deliveries signed with the current one straight away. Do this if the secret may have leaked, then update the webhook on GitHub. Other projects are not affected.
+                </p>
+              </ConfirmDialog>
               <div>
                 <h3 className="mb-2 text-[13px] font-semibold text-ink">Recent deliveries</h3>
                 {w.deliveries.length === 0 ? (

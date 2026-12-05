@@ -119,8 +119,9 @@ affected fails the `versionImpact` check and is not triggered. Rules:
 
 | Method | Path | Access | Description |
 | --- | --- | --- | --- |
-| POST | `/webhooks/github` | public, **signed** | GitHub webhook receiver (`release`, `repository_advisory`, `ping`). Requires `X-Hub-Signature-256` made with the repository's project secret, `X-GitHub-Event`, `X-GitHub-Delivery` and JSON. 202 `{ status: processed\|ignored\|duplicate\|pong, eventId, detail }`; 401 bad/missing signature; 404 repository not registered; 400 malformed; 409 delivery id reused with another body; 415 not JSON; 503 webhooks not configured; 500 processing failed (stored as FAILED, retried on redelivery) |
-| GET | `/projects/:id/webhook` | maintainer | Payload path, content type, events, the project's webhook secret and the last 20 deliveries |
+| POST | `/webhooks/github` | public, **signed** | GitHub webhook receiver (`release`, `repository_advisory`, `ping`). Requires `X-Hub-Signature-256` made with the repository's project secret, `X-GitHub-Event`, `X-GitHub-Delivery` and JSON. 202 `{ status: processed\|ignored\|duplicate\|pong, eventId, detail }`; 401 bad/missing signature or repository not registered (the same answer for both); 400 malformed; 409 delivery id reused with another body; 415 not JSON; 503 webhooks not configured; 500 processing failed (stored as FAILED, retried on redelivery) |
+| GET | `/projects/:id/webhook` | maintainer | Payload path, content type, events, the project's webhook secret (`secret`, `secretVersion`) and the last 20 deliveries |
+| POST | `/projects/:id/webhook/rotate-secret` | maintainer | Issues a new webhook secret for this project; the previous one is rejected from then on. 200 with the same body as GET; 503 webhooks not configured |
 
 ## Migration evidence & approvals
 

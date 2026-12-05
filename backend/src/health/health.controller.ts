@@ -1,4 +1,5 @@
 import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
+import { SkipThrottle } from '@nestjs/throttler';
 import { Public } from '../common/auth/decorators.js';
 import {
   PrismaService,
@@ -13,6 +14,8 @@ export interface HealthResponse {
   database: DatabaseStatus;
 }
 
+// Cloud Run's probes must never be refused by the per-IP rate limit.
+@SkipThrottle({ api: true, auth: true })
 @Public()
 @Controller('health')
 export class HealthController {

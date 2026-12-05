@@ -252,21 +252,25 @@ export class ChainClientService implements OnModuleDestroy {
     ]).finally(() => clearTimeout(timer));
   }
 
+  /**
+   * A short, loggable description of a chain error. Errors from the RPC
+   * client can quote the endpoint URL, which for hosted providers carries the
+   * API key: the private RPC URL is replaced before the text reaches logs,
+   * the database or API responses.
+   */
   describe(error: unknown): string {
+    let text: string;
     if (error && typeof error === 'object') {
       const e = error as {
         shortMessage?: string;
         reason?: string;
         message?: string;
       };
-      return (
-        e.shortMessage ??
-        e.reason ??
-        e.message ??
-        JSON.stringify(error)
-      ).slice(0, 300);
+      text = e.shortMessage ?? e.reason ?? e.message ?? JSON.stringify(error);
+    } else {
+      text = String(error);
     }
-    return String(error).slice(0, 300);
+    return redactRpcUrl(text, this.settings.rpcUrl).slice(0, 300);
   }
 
   onModuleDestroy() {
@@ -440,4 +444,21 @@ export class ChainClientService implements OnModuleDestroy {
   static at(blockNumber: number): { blockTag: BlockTag } {
     return { blockTag: blockNumber };
   }
+}
+
+/** Replaces every occurrence of the private RPC URL (and its host + path) in `text`. */
+export function redactRpcUrl(text: string, rpcUrl: string | undefined): string {
+  if (!rpcUrl) return text;
+  const variants = new Set([rpcUrl, rpcUrl.replace(/\/+$/, '')]);
+  try {
+    const u = new URL(rpcUrl);
+    variants.add(`${u.host}${u.pathname}`.replace(/\/+$/, ''));
+    if (u.pathname.length > 1) variants.add(u.pathname.replace(/\/+$/, ''));
+  } catch {
+    // Not a URL: only the literal value is redacted.
+  }
+  let out = text;
+  for (const v of [...variants].filter((x) => x.length >= 8).sort((a, b) => b.length - a.length))
+    out = out.split(v).join('[CHAIN_RPC_URL]');
+  return out;
 }

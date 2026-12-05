@@ -3,15 +3,23 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 /**
  * Per-project webhook secret, derived from the master secret. Each project's
  * maintainers configure their own secret on their repository, so knowing it
- * lets them sign deliveries for that repository only.
+ * lets them sign deliveries for that repository only. Rotating the project's
+ * secret (a new version) invalidates the previous one without touching any
+ * other project. Version 1 keeps the original derivation, so webhooks
+ * installed before rotation existed keep working.
  */
 export function projectWebhookSecret(
   master: string,
   projectId: string,
+  version = 1,
 ): string {
-  return createHmac('sha256', master)
-    .update(`nexora-github-webhook:${projectId}`)
-    .digest('hex');
+  if (!Number.isInteger(version) || version < 1)
+    throw new RangeError('Webhook secret version must be a positive integer');
+  const label =
+    version === 1
+      ? `nexora-github-webhook:${projectId}`
+      : `nexora-github-webhook:${projectId}:v${version}`;
+  return createHmac('sha256', master).update(label).digest('hex');
 }
 
 /** The X-Hub-Signature-256 value GitHub sends for `body`. */

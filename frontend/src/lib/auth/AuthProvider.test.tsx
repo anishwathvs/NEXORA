@@ -6,6 +6,7 @@ import { SignInPage } from '../../features/auth/SignInPage'
 import { fakeToken, stubApi, type Route } from '../../test/http'
 import type { Profile } from '../api/types'
 import { AuthProvider } from './AuthProvider'
+import { RESTORE_RETRY_DELAYS_MS } from './session'
 import { useAuth } from './context'
 import type { Eip1193Provider } from './ethereum'
 
@@ -177,6 +178,47 @@ describe('session lifecycle', () => {
     expect(screen.getByTestId('status')).toHaveTextContent('restoring')
     expect(await screen.findByText('signed-in')).toBeInTheDocument()
     expect(screen.getByTestId('role')).toHaveTextContent('ADMIN')
+  })
+
+  it('keeps a stored session through a rate limit or outage and retries', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      sessionStorage.setItem('nexora.session', JSON.stringify({ token, walletAddress: wallet, expiresAt: Date.now() + 3_600_000 }))
+      const answers = [
+        { status: 429, body: { message: 'ThrottlerException: Too Many Requests' } },
+        { status: 503, body: { message: 'Service Unavailable' } },
+        { status: 200, body: profile },
+      ]
+      const fetchMock = vi.fn(async () => {
+        const a = answers.shift()!
+        return new Response(JSON.stringify(a.body), { status: a.status, headers: { 'Content-Type': 'application/json' } })
+      })
+      vi.stubGlobal('fetch', fetchMock)
+      renderAuth()
+      await act(() => vi.advanceTimersByTimeAsync(RESTORE_RETRY_DELAYS_MS[0] + RESTORE_RETRY_DELAYS_MS[1] + 100))
+      expect(await screen.findByText('signed-in')).toBeInTheDocument()
+      expect(fetchMock).toHaveBeenCalledTimes(3)
+      expect(sessionStorage.getItem('nexora.session')).not.toBeNull()
+    } finally {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('asks to sign in again only after the server stays unreachable', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      sessionStorage.setItem('nexora.session', JSON.stringify({ token, walletAddress: wallet, expiresAt: Date.now() + 3_600_000 }))
+      const fetchMock = vi.fn(async () => new Response('{}', { status: 503, headers: { 'Content-Type': 'application/json' } }))
+      vi.stubGlobal('fetch', fetchMock)
+      renderAuth()
+      await act(() => vi.advanceTimersByTimeAsync(RESTORE_RETRY_DELAYS_MS.reduce((a, b) => a + b, 0) + 500))
+      expect(await screen.findByText(/could not reach the server/)).toBeInTheDocument()
+      expect(fetchMock).toHaveBeenCalledTimes(RESTORE_RETRY_DELAYS_MS.length + 1)
+    } finally {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    }
   })
 
   it('drops a stored session the server rejects', async () => {

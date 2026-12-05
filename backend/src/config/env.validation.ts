@@ -44,6 +44,8 @@ export interface EnvironmentVariables {
   AUTH_DOMAIN: string;
   AUTH_URI: string;
   AUTH_RATE_LIMIT_PER_MINUTE: number;
+  /** Requests per minute per client IP across the whole API (per instance). */
+  API_RATE_LIMIT_PER_MINUTE: number;
   TRUST_PROXY: boolean;
   /** Validated blockchain settings; `enabled: false` when not configured. */
   CHAIN: ChainSettings;
@@ -422,6 +424,11 @@ export function validateEnv(
       config.AUTH_RATE_LIMIT_PER_MINUTE,
       'AUTH_RATE_LIMIT_PER_MINUTE',
       20,
+    ),
+    API_RATE_LIMIT_PER_MINUTE: parsePositiveInt(
+      config.API_RATE_LIMIT_PER_MINUTE,
+      'API_RATE_LIMIT_PER_MINUTE',
+      600,
     ),
     TRUST_PROXY: optionalString(config.TRUST_PROXY) === 'true',
     CHAIN: parseChainSettings(config, chainId, nodeEnv),

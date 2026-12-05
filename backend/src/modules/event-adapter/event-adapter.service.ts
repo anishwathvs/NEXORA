@@ -4,7 +4,6 @@ import {
   ConflictException,
   Injectable,
   Logger,
-  NotFoundException,
   ServiceUnavailableException,
   UnauthorizedException,
   UnsupportedMediaTypeException,
@@ -54,6 +53,9 @@ export interface WebhookResult {
 
 export const WEBHOOK_EVENTS = ['release', 'repository_advisory'] as const;
 
+export const INVALID_SIGNATURE =
+  'Invalid or missing X-Hub-Signature-256 for a registered repository';
+
 /**
  * Event adapter for GitHub webhooks: turns signed release and repository
  * advisory deliveries into NEXORA events and runs them through the existing
@@ -91,8 +93,33 @@ export class EventAdapterService {
     return Boolean(this.master);
   }
 
-  secretFor(projectId: string): string | null {
-    return this.master ? projectWebhookSecret(this.master, projectId) : null;
+  secretFor(project: Pick<Project, 'id' | 'webhookSecretVersion'>): string | null {
+    return this.master
+      ? projectWebhookSecret(this.master, project.id, project.webhookSecretVersion)
+      : null;
+  }
+
+  /**
+   * Replaces a project's webhook secret: the previous one stops working at
+   * once (deliveries signed with it are rejected) and other projects are not
+   * affected. The audit log records the rotation, never the secret.
+   */
+  async rotateSecret(projectId: string, actorId: string): Promise<number> {
+    return this.prisma.client.$transaction(async (tx) => {
+      const project = await tx.project.update({
+        where: { id: projectId },
+        data: { webhookSecretVersion: { increment: 1 } },
+        select: { webhookSecretVersion: true },
+      });
+      await this.audit.record(tx, {
+        actorId,
+        action: 'project.webhook_secret_rotated',
+        entityType: 'Project',
+        entityId: projectId,
+        metadata: { version: project.webhookSecretVersion },
+      });
+      return project.webhookSecretVersion;
+    });
   }
 
   async handle(req: WebhookRequest): Promise<WebhookResult> {
@@ -127,19 +154,22 @@ export class EventAdapterService {
     const project = await this.prisma.client.project.findUnique({
       where: { githubFullName: fullName },
     });
-    // Without a registered project there is no secret to check the signature with.
-    if (!project)
-      throw new NotFoundException(
-        `Repository ${fullName} is not registered in NEXORA`,
-      );
+    // An unregistered repository has no secret to check the signature with.
+    // It gets the same answer as a bad signature, so unsigned requests cannot
+    // find out which repositories are registered.
     if (
+      !project ||
       !verifyWebhookSignature(
-        projectWebhookSecret(this.master, project.id),
+        projectWebhookSecret(
+          this.master,
+          project.id,
+          project.webhookSecretVersion,
+        ),
         req.rawBody,
         req.signature,
       )
     )
-      throw new UnauthorizedException('Invalid or missing X-Hub-Signature-256');
+      throw new UnauthorizedException(INVALID_SIGNATURE);
 
     // Repository identity: GitHub's numeric id survives renames but not a
     // delete-and-recreate. A secret installed on another repository is refused.

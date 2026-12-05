@@ -47,9 +47,9 @@ itself.
 
 | Check | Result |
 | --- | --- |
-| `docker build` | Succeeded; ~181 MB compressed (gzip of `docker save`) |
+| `docker build` | Succeeded; ~181 MB compressed (gzip of `docker save`). Base image pinned by digest |
 | Image contents | Runs as `node`. No `.env`, `.pem` or `.key` files. No Hardhat development key or mnemonic in `dist/`. No compiler or test runner except TypeScript, which is a peer dependency of the Prisma CLI |
-| Migrations, run as a one-off container with **no network** (`--network none`), over a Unix socket mounted at `/cloudsql/PROJECT:REGION:INSTANCE` | All 8 migrations applied to an empty scratch database in 1.4 s, with no engine downloads |
+| Migrations, run as a one-off container with **no network** (`--network none`), over a Unix socket mounted at `/cloudsql/PROJECT:REGION:INSTANCE` | All 9 migrations applied to an empty scratch database, with no engine downloads |
 | Service container, read-only root filesystem, socket mount, secrets from the environment | Ready in under 1 s |
 | `/api/health`, `/api/health/live`, `/api/health/ready` | 200 / 200 / 200 |
 | Database unreachable | live 200, ready 503 `Database unreachable` |
@@ -58,11 +58,12 @@ itself.
 | `/`, `/demo`, `/commitments/:id/journey` | `index.html`, `Cache-Control: no-cache` |
 | `/assets/*.js` | `public, max-age=31536000, immutable` |
 | `/api/nope`, `/assets/missing.js` | 404, never the app |
-| Security headers, CORS | `nosniff`, `DENY`, `no-referrer`. A foreign origin gets no `Access-Control-Allow-Origin` |
+| Security headers, CORS | Content-Security-Policy (`'self'` only, no inline script or style), `nosniff`, `DENY`, `no-referrer`, Permissions-Policy, COOP/CORP `same-origin`; HSTS only when the proxy reports HTTPS. A foreign origin gets no `Access-Control-Allow-Origin` |
 | `DATABASE_POOL_MAX=5` under 400 concurrent requests | At most 5 PostgreSQL connections |
 | SIGTERM (`docker stop -t 10`) | Exited 0 in 87 ms; every database connection closed |
 | Memory under load | ~180 MiB |
 | 12-step browser workflow against the container | 12/12 |
+| Accessibility audit (axe, WCAG 2.2 AA) against the container, with the CSP active | 25 screens, 0 violations, 40/40 checks, no CSP violations |
 | `scripts/cloud-run-smoke.sh http://localhost:8080` | All checks passed |
 
 **Sandbox caveat.** The build container in the development sandbox could not
@@ -85,7 +86,8 @@ image. Cloud Build needs nothing of the kind.
 | Startup probe | `GET /api/health/ready`, every 3 s, 20 failures | A new revision gets traffic only once PostgreSQL answers |
 | Liveness probe | `GET /api/health/live`, every 30 s, 3 failures | Never touches the database, so an outage does not cause restart loops |
 | Ingress / auth | `all`, `allUsers` may invoke | Browsers and GitHub webhook deliveries must reach it; the app does its own JWT auth |
-| Logging | stdout → Cloud Logging (automatic) | No secrets are logged; private keys are never echoed |
+| Rate limits | `API_RATE_LIMIT_PER_MINUTE=600`, `AUTH_RATE_LIMIT_PER_MINUTE=20` (defaults) | Per client IP, counted per instance; health probes are exempt |
+| Logging | stdout → Cloud Logging (automatic); the image sets `LOG_FORMAT=json`, so each line is a JSON entry with a `severity` | No secrets are logged; private keys are never echoed; a private RPC URL is redacted from chain errors |
 | Monitoring | Cloud Monitoring uptime check on `/api/health/ready`; alert on 5xx rate and instance count | Optional; set up after the first deployment |
 
 All of this is in `deploy/cloud-run/service.example.yaml`.
@@ -188,7 +190,7 @@ project was created.
     after explicit approval. Take a backup first.
   - Migrations are forward-only: rolling back a revision does not roll back
     the schema.
-  - Repository state: all 8 migrations apply cleanly to an empty database,
+  - Repository state: all 9 migrations apply cleanly to an empty database,
     and `prisma migrate diff` reports no drift against `schema.prisma`.
 
 ## 6. Integrations
@@ -463,6 +465,15 @@ must show the same domain.
 - **Update.** Build with a new `TAG`. Update the migration job's image and
   execute it, with approval, if there are new migrations. Then change
   `IMAGE_TAG` in `service.yaml` and run `services replace` again.
+- **Updating the base image.** The `Dockerfile` pins `node:22-bookworm-slim`
+  by digest. To take Node and Debian security fixes, read the tag's current
+  digest (a read-only request, no account needed), put it in `NODE_IMAGE`,
+  rebuild and run the tests before deploying:
+
+  ```bash
+  curl -sI -H "Accept: application/vnd.oci.image.index.v1+json" \
+    https://mirror.gcr.io/v2/library/node/manifests/22-bookworm-slim | grep -i docker-content-digest
+  ```
 - **Roll back the code:**
 
   ```bash
@@ -531,14 +542,14 @@ was not checked here.
 | --- | --- | --- |
 | Migrations applied by accident | The image no longer migrates on start; a separate job is executed by hand | — |
 | Secrets in the image, logs or Git | No `.env` in the image or Git; secrets from Secret Manager; values validated without echoing | Rotate by adding a version, then deploying a new revision |
-| Public service (`allUsers`) | JWT on every non-public route; CORS limited to the exact origin; webhooks signed per project | Rate limiting covers only `/auth/*` and is per instance. Max instances 3 bounds the cost of abuse; Cloud Armor would add protection at extra cost |
-| No Content-Security-Policy or HSTS header from the app | `nosniff`, `X-Frame-Options: DENY`, `no-referrer`; Cloud Run serves HTTPS only | Add a CSP (Stage F). The access token is in browser storage, so XSS is the main exposure |
+| Public service (`allUsers`) | JWT on every non-public route; CORS limited to the exact origin; webhooks signed per project; per-IP rate limit on the whole API (600/min) and sign-in (20/min) | Limits are counted in memory per instance (up to 3× with max instances 3) and per IP, so a distributed flood is not stopped. Cloud Armor would add protection at extra cost |
+| Cross-site scripting | Strict CSP (`script-src 'self'`, no inline script or style, `frame-ancestors 'none'`), HSTS over HTTPS, `nosniff`; React escapes output | The access token is in `sessionStorage`, so any XSS that slipped through could read it for the rest of that tab's session |
 | Shared-core database without an SLA, zonal, small `max_connections` | Bounded pool, max instances, daily backups, deletion protection | Use a dedicated-core or HA tier for anything beyond a demo |
 | Cloud SQL public IP | Only the IAM-authorised connector connects; no authorised networks | Private IP needs a VPC connector (extra cost) |
-| GitHub webhook master secret leak | Per-project derived secrets; a forged event still has to pass GitHub API verification to count as VERIFIED | Rotation means re-entering each project's secret in GitHub |
+| GitHub webhook secrets | Per-project derived secrets, rotatable per project by its maintainers; an unregistered repository and a bad signature get the same 401; a forged event still has to pass GitHub API verification to count as VERIFIED | Whoever holds the master secret can compute every project secret; rotating the master means re-entering every project's secret in GitHub |
 | Hot wallets in chain mode | Oracle and relayer must differ; relayer holds no role; faucet only on test chains | Stage G; testnet-only funds |
-| Dependency advisories (`npm audit --omit=dev`) | Backend: `ws` through `ethers` (only with websocket RPC URLs, which are not used) and `effect` through the Prisma CLI (migration job only). Frontend: `ws` through `ethers`; browsers use native WebSocket | npm's suggested fixes are major downgrades (`npm audit fix --force`), so they were not applied. Review in Stage F |
-| Base image by tag (`node:22-bookworm-slim`) | Official image | Pin by digest for reproducible builds |
+| Dependency advisories | `ws` 8.23.1 and `effect` 3.22.6 forced through npm `overrides` (patched releases of the same major version); `npm audit` reports 0 for backend and frontend, production and dev; a unit test fails if a vulnerable copy returns | The Hardhat toolchain (`blockchain/`, never in the image) still reports dev-only advisories whose fixes need major upgrades of Hardhat's own dependencies |
+| Base image | Official `node:22-bookworm-slim`, pinned by digest | Security updates arrive only when someone updates the digest (§7.11) |
 
 ## 10. Remaining blockers before a real deployment
 

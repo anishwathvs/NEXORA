@@ -50,6 +50,7 @@ export const projectsApi = {
   removeMaintainer: (id: string, userId: string) =>
     http.delete<{ removed: true }>(`/projects/${id}/maintainers/${userId}`),
   webhook: (id: string) => http.get<WebhookSettings>(`/projects/${id}/webhook`),
+  rotateWebhookSecret: (id: string) => http.post<WebhookSettings>(`/projects/${id}/webhook/rotate-secret`),
   repository: (id: string) => http.get<RepositoryVerification>(`/projects/${id}/repository`),
   checkRepository: (id: string) => http.post<RepositoryVerification>(`/projects/${id}/repository/check`),
   verifyOwnership: (id: string) => http.post<RepositoryVerification>(`/projects/${id}/ownership/verify`),
@@ -90,5 +91,7 @@ export interface WebhookSettings {
   contentType: string
   events: string[]
   secret: string | null
+  /** Increases each time a maintainer rotates the secret. */
+  secretVersion: number
   deliveries: WebhookDeliveryItem[]
 }

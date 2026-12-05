@@ -125,7 +125,11 @@ describe('WalletProvider', () => {
     installWallet({ chainId: 80002, accounts: [wallet] })
     renderWallet({ ...chain, enabled: false, contracts: null })
     expect(await screen.findByText('On-chain escrow is not configured on this NEXORA server.')).toBeInTheDocument()
-    expect(screen.getByText(/off-chain only/)).toBeInTheDocument()
+    const badge = screen.getByText('Off-chain only')
+    expect(badge).toBeInTheDocument()
+    // The configured network is named only as "not configured", never as connected.
+    expect(badge).not.toHaveTextContent(/Amoy/)
+    expect(badge).toHaveAttribute('title', expect.stringMatching(/Polygon Amoy · 80002\) is not configured/))
   })
 
   it('reports a missing wallet', async () => {

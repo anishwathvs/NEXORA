@@ -193,10 +193,16 @@ describe.skipIf(!hasTestDatabase)('Event adapter (e2e)', () => {
       await deliver(releasePayload('v2.0.0'), {
         contentType: 'application/x-www-form-urlencoded',
       }).expect(415);
-      await deliver({
+      // An unregistered repository gets the same answer as a bad signature,
+      // so unsigned requests cannot discover which repositories are registered.
+      const unknown = await deliver({
         ...releasePayload('v2.0.0'),
         repository: { id: 1, full_name: 'acme/unknown' },
-      }).expect(404);
+      }).expect(401);
+      const badSignature = await deliver(releasePayload('v2.0.0'), {
+        signature: `sha256=${'0'.repeat(64)}`,
+      }).expect(401);
+      expect(unknown.body).toEqual(badSignature.body);
       await deliver({ zen: 'no repository' }).expect(400);
       // Signed, but not a valid release payload.
       await deliver({
@@ -469,6 +475,7 @@ describe.skipIf(!hasTestDatabase)('Event adapter (e2e)', () => {
         events: ['release', 'repository_advisory'],
       });
       expect(s.secret).toBe(projectWebhookSecret(MASTER, ids.core!));
+      expect(s.secretVersion).toBe(1);
       expect(
         s.deliveries.map((d: { deliveryId: string }) => d.deliveryId),
       ).toEqual(expect.arrayContaining(['release-v2', 'flaky']));
@@ -494,6 +501,51 @@ describe.skipIf(!hasTestDatabase)('Event adapter (e2e)', () => {
         status: 'PROCESSED',
         verificationStatus: 'UNVERIFIED',
       });
+    });
+  });
+
+  describe('webhook secret rotation', () => {
+    it('lets maintainers replace one project secret without affecting the others', async () => {
+      const ping = (full_name: string, id: number, secret: string) =>
+        deliver(
+          { zen: 'Rotate.', hook_id: 1, repository: { id, full_name } },
+          { event: 'ping', secret },
+        );
+      const v1 = projectWebhookSecret(MASTER, ids.core!);
+      const appSecret = projectWebhookSecret(MASTER, ids.app!);
+      await ping('acme/core', 4242, v1).expect(202);
+
+      // Only the project's maintainers can rotate.
+      await api(app, bob).post(`/projects/${ids.core}/webhook/rotate-secret`).expect(403);
+      await request(app.getHttpServer())
+        .post(`/api/projects/${ids.core}/webhook/rotate-secret`)
+        .expect(401);
+
+      const rotated = (
+        await api(app, alice)
+          .post(`/projects/${ids.core}/webhook/rotate-secret`)
+          .expect(200)
+      ).body;
+      expect(rotated.secretVersion).toBe(2);
+      expect(rotated.secret).toBe(projectWebhookSecret(MASTER, ids.core!, 2));
+      expect(rotated.secret).not.toBe(v1);
+
+      // The old secret stops working at once; the new one works.
+      await ping('acme/core', 4242, v1).expect(401);
+      await ping('acme/core', 4242, rotated.secret).expect(202);
+      // Other projects keep their secret.
+      const appRepoId = Number(
+        (await prisma.client.project.findUniqueOrThrow({ where: { id: ids.app! } })).githubRepoId ?? 5151,
+      );
+      await ping('acme/app', appRepoId, appSecret).expect(202);
+
+      // The audit log records the rotation, never a secret.
+      const log = await prisma.client.auditLog.findFirstOrThrow({
+        where: { action: 'project.webhook_secret_rotated', entityId: ids.core! },
+      });
+      expect(log.actorId).toBe(alice.id);
+      expect(JSON.stringify(log)).not.toContain(rotated.secret);
+      expect(JSON.stringify(log)).not.toContain(v1);
     });
   });
 });

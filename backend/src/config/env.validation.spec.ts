@@ -26,6 +26,7 @@ describe('validateEnv', () => {
       AUTH_DOMAIN: 'localhost:5173',
       AUTH_URI: 'http://localhost:5173',
       AUTH_RATE_LIMIT_PER_MINUTE: 20,
+      API_RATE_LIMIT_PER_MINUTE: 600,
       TRUST_PROXY: false,
       CHAIN: expect.objectContaining({ enabled: false, chainId: 80002 }),
     });

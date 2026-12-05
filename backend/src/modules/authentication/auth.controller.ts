@@ -1,5 +1,5 @@
-import { Body, Controller, Get, Headers, HttpCode, Post, UseGuards } from '@nestjs/common';
-import { ThrottlerGuard } from '@nestjs/throttler';
+import { Body, Controller, Get, Headers, HttpCode, Post } from '@nestjs/common';
+import { AuthRateLimit } from '../../common/http/rate-limit.js';
 import { z } from 'zod';
 import type { AuthUser } from '../../common/auth/auth-user.js';
 import { CurrentUser, Public } from '../../common/auth/decorators.js';
@@ -26,7 +26,7 @@ export class AuthController {
 
   /** Step 1: get a one-time message to sign with the wallet. Rate limited per IP. */
   @Public()
-  @UseGuards(ThrottlerGuard)
+  @AuthRateLimit()
   @Post('nonce')
   @HttpCode(200)
   nonce(@Headers('origin') origin: string | undefined, @Body({ schema: nonceSchema }) body: z.infer<typeof nonceSchema>) {
@@ -36,7 +36,7 @@ export class AuthController {
 
   /** Step 2: exchange the signature for an access token. Rate limited per IP. */
   @Public()
-  @UseGuards(ThrottlerGuard)
+  @AuthRateLimit()
   @Post('verify')
   @HttpCode(200)
   verify(@Headers('origin') origin: string | undefined, @Body({ schema: verifySchema }) body: z.infer<typeof verifySchema>) {

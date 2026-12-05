@@ -48,3 +48,6 @@ export function saveSession(session: StoredSession) {
 export function clearSession() {
   sessionStorage.removeItem(KEY)
 }
+
+/** Waits between attempts to confirm a stored session: about 70 s in all, longer than the API's one-minute rate-limit window. */
+export const RESTORE_RETRY_DELAYS_MS = [1_000, 4_000, 10_000, 20_000, 35_000]

@@ -27,15 +27,22 @@ versions stay in production.
 
 ## Status
 
-**Phase 7 — milestone-based escrow (contracts v2).** Everything above is
-implemented and tested end to end against a **local Hardhat chain**:
-PostgreSQL data model, REST API, web client with MetaMask sign-in, Solidity
-contracts, the chain listener (final blocks only, idempotent), the GitHub
-verifying oracle and the relayer. **Not yet deployed to Polygon Amoy**; no
-Amoy transaction has been verified (see
-[docs/amoy-deployment.md](docs/amoy-deployment.md)). On-chain features are off
-unless `BLOCKCHAIN_ENABLED=true` (see
-[docs/blockchain-integration.md](docs/blockchain-integration.md)).
+Everything above is implemented and tested end to end against a **local
+Hardhat chain**: PostgreSQL data model, REST API, web client with MetaMask
+sign-in, Solidity contracts with milestone escrow, the chain listener (final
+blocks only, idempotent), the GitHub verifying oracle and relayer, signed
+GitHub webhooks, repository verification, the PS-BLK-01 Library A → Project B
+→ Project C scenario and a read-only guided demo at `/demo`.
+
+- **Not yet deployed to Polygon Amoy**; no Amoy transaction has been verified
+  (see [docs/amoy-deployment.md](docs/amoy-deployment.md)). On-chain features
+  are off unless `BLOCKCHAIN_ENABLED=true` (see
+  [docs/blockchain-integration.md](docs/blockchain-integration.md)).
+- **Not publicly deployed.** The Cloud Run deployment is prepared and tested
+  as a local container only ([docs/cloud-run.md](docs/cloud-run.md)); there is
+  no public URL yet.
+- A pre-deployment security audit and its open risks are in
+  [docs/security.md](docs/security.md).
 
 ## Quick start for reviewers
 
@@ -55,21 +62,23 @@ The web client targets **WCAG 2.2 AA**. `npm --prefix frontend run e2e:a11y`
 runs against the real app and backend (it creates its own test data through
 the API) and fails on any violation:
 
-- **axe-core** with the WCAG 2.0/2.1/2.2 A and AA rule sets: 23 screens and
+- **axe-core** with the WCAG 2.0/2.1/2.2 A and AA rule sets: 25 screens and
   states — sign-in, dashboard, projects, project detail, dependency graph,
   commitments, Commitment Studio, commitment detail (milestones, escrow,
   audit trail), draft editor, risk radar, simulator, events, event detail,
   migrations, migration detail, maintainer review, executions, execution
-  detail, notifications, 404, the register dialog, a confirmation dialog and
-  the account menu. Four of them are audited again at 200% zoom.
-- **Keyboard and screen-reader checks** (37 in total): skip link moves focus
+  detail, notifications, 404, the guided demo (with and without a triggered
+  commitment), the register dialog, a confirmation dialog and the account
+  menu. Four of them are audited again at 200% zoom.
+- **Keyboard, screen-reader and CSP checks** (40 in total): skip link moves focus
   to the main content; dialogs are named, take focus, never let Tab reach the
   page behind them, close on Escape and return focus to their opener; the
   account menu is a disclosure that closes on Escape and returns focus; form
   validation marks fields `aria-invalid`, ties the message with
   `aria-describedby`, exposes required fields and moves focus to the first
   error; server errors are announced as alerts; focus is visible on every
-  focusable element of the busiest screen.
+  focusable element of the busiest screen; against the production container,
+  no screen triggers a Content-Security-Policy violation.
 - **Graph alternative**: the dependency graph has a table of every edge with
   a "Details" button, and canvas nodes and edges can be selected with Tab and
   Enter.
@@ -88,11 +97,12 @@ Not covered by automation: real screen-reader runs (NVDA, VoiceOver) and
 | Suite | Count | Runs against |
 | --- | --- | --- |
 | Contracts (`blockchain/`) | 80 | Hardhat network: security negatives, replay, reentrancy, milestone accounting invariant |
-| Backend unit | 47 | — |
-| Backend e2e | 77 | Real PostgreSQL and real Hardhat nodes (no mocked chain) |
-| Frontend unit/component | 55 | jsdom |
-| Browser workflows (Playwright) | 12 + 18 steps | The real app; the on-chain flow on a local Hardhat chain |
-| Accessibility (axe-core + keyboard) | 23 screens/states, 37 checks | The real app |
+| Backend unit | 104 | — |
+| Backend e2e | 124 | Real PostgreSQL and real Hardhat nodes (no mocked chain) |
+| Frontend unit/component | 73 | jsdom |
+| Browser workflows (Playwright) | 12 + 18 + 10 steps | The real app; the on-chain flow and the PS-BLK-01 scenario on a local Hardhat chain |
+| Accessibility (axe-core + keyboard) | 25 screens/states, 40 checks | The real app (and the production container) |
+| Container smoke test | 15 checks (17 over HTTPS) | `scripts/cloud-run-smoke.sh` against the production image |
 
 ## Stack
 
@@ -102,7 +112,7 @@ Not covered by automation: real screen-reader runs (NVDA, VoiceOver) and
 | Backend | NestJS 12 (ESM), REST, Vitest |
 | Database | PostgreSQL, Prisma 7 (`@prisma/adapter-pg`) |
 | Blockchain | Solidity 0.8.28, OpenZeppelin Contracts 5, Hardhat 3 + Ignition, ethers v6, mocha/chai |
-| Network | Polygon Amoy (chain id 80002) |
+| Network | Local Hardhat (tested); Polygon Amoy (chain id 80002) is the target, not yet deployed |
 | Web client | TanStack Query 5, React Flow (`@xyflow/react`), MetaMask (EIP-1193), Vitest + Testing Library |
 
 ## Repository layout
@@ -207,5 +217,6 @@ keystore for private keys.
 - [GitHub event adapter](docs/event-adapter.md) — signed webhooks, simulated events, version-aware impact
 - [Repository verification](docs/repository-verification.md) — exists / accessible / controlled, and the evidence for each
 - [Blockchain integration](docs/blockchain-integration.md) — contract events, approval signatures, listener, oracle/relayer, wallet flows
+- [Security](docs/security.md) — pre-deployment audit: findings, fixes, open risks
 - [Cloud Run deployment](docs/cloud-run.md) — prepared, not deployed: architecture, Cloud SQL, Secret Manager, exact commands, migration job, cost estimate, risks
 - [Polygon Amoy runbook](docs/amoy-deployment.md) — deployment, verification and the real testnet workflow (not yet executed)

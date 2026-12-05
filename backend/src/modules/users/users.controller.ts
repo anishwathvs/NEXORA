@@ -22,7 +22,7 @@ const updateProfileSchema = z
   .strict()
   .refine((v) => Object.keys(v).length > 0, 'provide at least one field');
 
-const setRoleSchema = z.object({ role: z.enum(['USER', 'ADMIN']) });
+const setRoleSchema = z.object({ role: z.enum(['USER', 'ADMIN']) }).strict();
 
 @Controller('users')
 export class UsersController {

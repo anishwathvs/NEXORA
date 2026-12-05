@@ -12,7 +12,13 @@
 #
 #   node_modules/.bin/prisma migrate deploy
 
-FROM mirror.gcr.io/library/node:22-bookworm-slim AS build
+# Base image pinned by digest (the multi-arch index of node:22-bookworm-slim
+# on 2026-12-05), so a rebuild uses exactly the image that was tested. To take
+# Node and Debian security updates, look up the tag's current digest and
+# change it here (docs/cloud-run.md, "Updating the base image").
+ARG NODE_IMAGE=mirror.gcr.io/library/node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
+
+FROM ${NODE_IMAGE} AS build
 WORKDIR /app
 COPY frontend/package.json frontend/package-lock.json frontend/
 RUN npm --prefix frontend ci --no-audit --no-fund
@@ -27,11 +33,12 @@ RUN npm --prefix frontend run build \
   && npm --prefix backend run build \
   && npm --prefix backend prune --omit=dev --no-audit --no-fund
 
-FROM mirror.gcr.io/library/node:22-bookworm-slim
+FROM ${NODE_IMAGE}
 ENV NODE_ENV=production \
     PORT=8080 \
     STATIC_DIR=/app/frontend/dist \
-    TRUST_PROXY=true
+    TRUST_PROXY=true \
+    LOG_FORMAT=json
 WORKDIR /app/backend
 COPY --from=build /app/backend/package.json /app/backend/prisma.config.ts ./
 COPY --from=build /app/backend/node_modules ./node_modules

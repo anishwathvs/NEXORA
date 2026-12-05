@@ -115,6 +115,12 @@ await context.addInitScript(() => {
 })
 const page = await context.newPage()
 page.setDefaultTimeout(15_000)
+// The production server sends a strict Content-Security-Policy; a blocked
+// script, style or request shows up as a console error.
+const cspViolations = []
+page.on('console', (m) => {
+  if (m.type() === 'error' && /Content Security Policy/i.test(m.text())) cspViolations.push(`${page.url()}: ${m.text()}`)
+})
 
 const violations = [] // WCAG failures
 const bestPractice = [] // informational
@@ -324,6 +330,8 @@ try {
   const nav = page.getByRole('navigation', { name: 'Primary' })
   check('200% zoom: navigation opens from the keyboard', await nav.getByRole('link', { name: 'Dashboard' }).isVisible())
   await page.keyboard.press('Escape')
+
+  check('no Content Security Policy violations on any screen', cspViolations.length === 0, cspViolations.join('\n    '))
 } catch (error) {
   console.error(error)
   exitCode = 1

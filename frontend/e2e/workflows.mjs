@@ -149,7 +149,10 @@ try {
     await p.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Dependency graph' }).click()
     await p.locator('.react-flow__node').filter({ hasText: `nexora-demo/${core}` }).waitFor()
     await p.locator('.react-flow__node').filter({ hasText: `nexora-demo/${app}` }).waitFor()
-    if ((await p.locator('.react-flow__edge').count()) < 1) throw new Error('no edge rendered')
+    // React Flow draws edges only after it has measured the nodes, a frame or
+    // two after they appear: wait for one rather than counting at once.
+    const edge = await p.locator('.react-flow__edge').first().waitFor({ timeout: 5000 }).then(() => true, () => false)
+    if (!edge) throw new Error('no edge rendered')
     await p.locator('.react-flow__node').filter({ hasText: `nexora-demo/${app}` }).click()
     await expectText(p, 'Risk details')
     await shot(p, '05-graph')

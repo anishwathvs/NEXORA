@@ -23,11 +23,15 @@ What the receiver checks, in order (nothing is stored until step 4 passes):
 
 1. Server configured (else 503), JSON content type (else 415), headers
    `X-GitHub-Event` and `X-GitHub-Delivery` present and well formed (else 400).
-2. The body parses and names a repository registered in NEXORA (else 400/404).
-3. `X-Hub-Signature-256` is the HMAC-SHA256 of the exact raw body with that
-   project's secret, compared in constant time (else 401). Each project's
-   secret is `HMAC(GITHUB_WEBHOOK_SECRET, projectId)`: a maintainer of one
-   project cannot sign deliveries for another.
+2. The body parses and names a repository (else 400).
+3. The repository is registered in NEXORA **and** `X-Hub-Signature-256` is
+   the HMAC-SHA256 of the exact raw body with that project's current secret,
+   compared in constant time (else 401). Both failures give the same answer,
+   so unsigned requests cannot find out which repositories are registered.
+   Each project's secret is derived from the master secret,
+   `HMAC(GITHUB_WEBHOOK_SECRET, projectId)` (and, once rotated,
+   `HMAC(GITHUB_WEBHOOK_SECRET, projectId:vN)`): a maintainer of one project
+   cannot sign deliveries for another.
 4. The payload is valid for its event type (else 400). Other event types,
    drafts and non-`published` actions are recorded as IGNORED.
 5. **Duplicates and retries**: deliveries are keyed by `X-GitHub-Delivery`.
@@ -40,6 +44,20 @@ What the receiver checks, in order (nothing is stored until step 4 passes):
    existing commitment engine, then checked with the GitHub API (release
    exists and is published; advisory published, severity not overstated).
    A signature alone never makes an event VERIFIED.
+
+### Rotating a project's secret
+
+If a project's secret may have leaked, a maintainer clicks **Rotate secret**
+on the project page (`POST /projects/:id/webhook/rotate-secret`). NEXORA
+issues the next version of that project's secret; deliveries signed with the
+previous one are rejected from then on, and no other project is affected.
+The maintainer pastes the new secret into the repository's webhook settings.
+The audit log records `project.webhook_secret_rotated` with the new version
+number, never a secret. Version 1 is the original derivation, so webhooks
+installed before rotation existed keep working without any change.
+
+Rotating `GITHUB_WEBHOOK_SECRET` itself changes every project's secret at
+once: every repository's webhook must then be updated.
 
 Every delivery outcome is in `WebhookDelivery` and the audit log
 (`webhook.processed`, `webhook.ignored`, `webhook.failed`), and the last 20
@@ -90,3 +108,13 @@ check and is not triggered.
 - A maintainer who sees their project's secret could sign a fake delivery for
   their own repository; such an event still fails GitHub API verification
   and so cannot settle on-chain.
+- Project secrets are derived, not stored: whoever holds the master secret
+  can compute all of them. It lives only in Secret Manager.
+- GitHub signs the body but not the `X-GitHub-Delivery` header, so a captured
+  delivery can be resent under a new delivery id. It is then matched to the
+  event it already created and changes nothing (the same release is processed
+  at most once); there is no timestamp to reject old deliveries outright.
+- Webhook requests count towards the API-wide per-IP rate limit
+  (`API_RATE_LIMIT_PER_MINUTE`, default 600). GitHub retries nothing
+  automatically, so a delivery refused with 429 has to be redelivered from the
+  repository's webhook page.

@@ -4,11 +4,12 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 
 // Configuration is read when AppModule is first imported; this file runs in
-// its own module graph, so a low limit set here applies only to this suite.
+// its own module graph, so the low limits set here apply only to this suite.
 process.env.AUTH_RATE_LIMIT_PER_MINUTE = '3';
+process.env.API_RATE_LIMIT_PER_MINUTE = '10';
 const { createTestApp } = await import('./helpers.js');
 
-describe('Authentication rate limiting', () => {
+describe('Rate limiting', () => {
   let app: INestApplication<App>;
 
   beforeAll(async () => {
@@ -18,16 +19,26 @@ describe('Authentication rate limiting', () => {
     await app.close();
   });
 
-  it('answers 429 once a client exceeds the per-minute limit', async () => {
+  it('limits sign-in strictly, the rest of the API per client, and never health checks', async () => {
+    const http = () => request(app.getHttpServer());
     const walletAddress = Wallet.createRandom().address.toLowerCase();
-    const statuses: number[] = [];
+
+    // Sign-in: 3 per minute.
+    const nonce: number[] = [];
     for (let i = 0; i < 5; i++) {
-      const res = await request(app.getHttpServer()).post('/api/auth/nonce').send({ walletAddress });
-      statuses.push(res.status);
+      nonce.push((await http().post('/api/auth/nonce').send({ walletAddress })).status);
     }
-    expect(statuses.slice(0, 3)).toEqual([200, 200, 200]);
-    expect(statuses.slice(3)).toEqual([429, 429]);
-    // Other endpoints are not throttled by the auth limit.
-    await request(app.getHttpServer()).get('/api/health').expect(200);
+    expect(nonce).toEqual([200, 200, 200, 429, 429]);
+
+    // Health checks are exempt, so Cloud Run's probes are never refused.
+    for (let i = 0; i < 15; i++) await http().get('/api/health/live').expect(200);
+
+    // Everything else shares the API-wide limit of 10: 5 used by sign-in above.
+    const other: number[] = [];
+    for (let i = 0; i < 7; i++) other.push((await http().get('/api/projects')).status);
+    expect(other).toEqual([401, 401, 401, 401, 401, 429, 429]);
+
+    const limited = await http().get('/api/projects').expect(429);
+    expect(Number(limited.headers['retry-after-api'] ?? limited.headers['retry-after'])).toBeGreaterThan(0);
   });
 });

@@ -31,11 +31,16 @@ check "unknown API path is 404" 404 "$(code "$URL/api/no-such-route")"
 check "API needs a token" 401 "$(code "$URL/api/auth/me")"
 check "X-Content-Type-Options header" nosniff "$(header "$URL/api/health" x-content-type-options)"
 check "X-Frame-Options header" DENY "$(header "$URL/api/health" x-frame-options)"
+check "Content-Security-Policy restricts scripts to the app's origin" true \
+  "$([[ "$(header "$URL/" content-security-policy)" == *"script-src 'self'"* ]] && echo true || echo false)"
+check "Referrer-Policy header" no-referrer "$(header "$URL/api/health" referrer-policy)"
 check "CORS allows the service's own origin" "$URL" \
   "$(curl -s -o /dev/null -w '%header{access-control-allow-origin}' -H "Origin: $URL" "$URL/api/health")"
 check "CORS refuses other origins" "" \
   "$(curl -s -o /dev/null -w '%header{access-control-allow-origin}' -H 'Origin: https://example.invalid' "$URL/api/health")"
 if [[ "$URL" == https://* ]]; then
+  check "HSTS on HTTPS responses" true \
+    "$([[ "$(header "$URL/api/health" strict-transport-security)" == max-age=* ]] && echo true || echo false)"
   check "plain HTTP is redirected or refused" true \
     "$([[ "$(code "${URL/https:/http:}/")" =~ ^(301|302|307|308|000|403|404)$ ]] && echo true || echo false)"
 fi

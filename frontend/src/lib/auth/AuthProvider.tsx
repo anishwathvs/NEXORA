@@ -5,7 +5,7 @@ import { ApiError, onUnauthorized, setAccessToken } from '../api/client'
 import type { Profile } from '../api/types'
 import { getProvider, requestAccount, signMessage } from './ethereum'
 import { AuthContext, type AuthState, type SignInStep } from './context'
-import { clearSession, loadSession, saveSession, tokenExpiry } from './session'
+import { clearSession, loadSession, RESTORE_RETRY_DELAYS_MS, saveSession, tokenExpiry } from './session'
 
 /**
  * Wallet sign-in against the backend contract:
@@ -57,19 +57,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!stored) return
     startSession(stored.token, stored.walletAddress, stored.expiresAt)
     let cancelled = false
-    authApi
-      .me()
-      .then((profile) => {
-        if (cancelled) return
-        setUser(profile)
-        setStatus('signed-in')
-      })
-      .catch((e: unknown) => {
-        if (cancelled) return
-        endSession(e instanceof ApiError && e.isUnauthorized ? 'Your session expired. Sign in again to continue.' : null)
-      })
+    let attempt = 0
+    let retryTimer: number | undefined
+    // Only the server rejecting the token (401) ends the session. A rate limit
+    // (429), a restart (503) or a network error is retried, so a busy or
+    // briefly unavailable server does not sign anyone out.
+    const confirm = () => {
+      authApi
+        .me()
+        .then((profile) => {
+          if (cancelled) return
+          setUser(profile)
+          setStatus('signed-in')
+        })
+        .catch((e: unknown) => {
+          if (cancelled) return
+          if (e instanceof ApiError && e.isUnauthorized) {
+            endSession('Your session expired. Sign in again to continue.')
+          } else if (attempt < RESTORE_RETRY_DELAYS_MS.length) {
+            retryTimer = window.setTimeout(confirm, RESTORE_RETRY_DELAYS_MS[attempt++])
+          } else {
+            endSession('NEXORA could not reach the server to restore your session. Sign in again.')
+          }
+        })
+    }
+    confirm()
     return () => {
       cancelled = true
+      window.clearTimeout(retryTimer)
     }
   }, [startSession, endSession])
 

@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   advisoryAffectedRange,
@@ -55,6 +56,25 @@ describe('webhook signatures', () => {
     expect(verifyWebhookSignature(a, body, signWebhookBody(b, body))).toBe(
       false,
     );
+  });
+  it('keeps the original secret for version 1 and issues a new one per rotation', () => {
+    const master = 'm'.repeat(32);
+    // Webhooks installed before rotation existed were configured with this value.
+    const original = createHmac('sha256', master)
+      .update('nexora-github-webhook:project-a')
+      .digest('hex');
+    expect(projectWebhookSecret(master, 'project-a')).toBe(original);
+    expect(projectWebhookSecret(master, 'project-a', 1)).toBe(original);
+    const v2 = projectWebhookSecret(master, 'project-a', 2);
+    const v3 = projectWebhookSecret(master, 'project-a', 3);
+    expect(new Set([original, v2, v3]).size).toBe(3);
+    expect(
+      verifyWebhookSignature(v2, body, signWebhookBody(original, body)),
+    ).toBe(false);
+    // Another project's rotated secret is unrelated too.
+    expect(projectWebhookSecret(master, 'project-b', 2)).not.toBe(v2);
+    expect(() => projectWebhookSecret(master, 'project-a', 0)).toThrow(RangeError);
+    expect(() => projectWebhookSecret(master, 'project-a', 1.5)).toThrow(RangeError);
   });
 });
 
