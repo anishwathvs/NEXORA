@@ -12,6 +12,7 @@ export const navSections: { title: string; items: NavItem[] }[] = [
     title: 'Overview',
     items: [
       { to: '/', label: 'Dashboard', icon: 'dashboard', description: 'Registry, commitments and activity at a glance' },
+      { to: '/demo', label: 'Guided demo', icon: 'flask', description: 'Read-only walkthrough of a recorded chain of consequences' },
     ],
   },
   {

@@ -21,6 +21,14 @@
  *     EIP-712 signature, the relayer releases milestone 1, and C reacts.
  *  5. The browser opens C's chain of consequences and checks what it shows,
  *     and axe checks it against WCAG 2.2 A/AA.
+ *  6. The browser opens the guided demo (/demo) and checks that each of its
+ *     six steps shows this run's recorded values (transaction hashes read
+ *     back from the chain, the escrow address, the PR, the approver), works
+ *     from the keyboard, fits a phone screen and passes axe.
+ *
+ * KEEP_RUNNING=1 leaves the chain, API, GitHub stand-in and web app running
+ * after the checks (Ctrl+C stops them and drops the scratch database), so the
+ * recorded run can be browsed at /demo.
  *
  * GitHub is a local stand-in serving one repository's releases and one pull
  * request: event verification and PR metadata run their real code paths
@@ -327,7 +335,7 @@ try {
     await send(d.registry, w.bob, 'activate', onchainId)
     await send(d.token, admin, 'mint', w.bob.address, 1000n * 10n ** 6n)
     await send(d.token, w.bob, 'approve', escrowAddress, 1000n * 10n ** 6n)
-    await send(d.escrow, w.bob, 'deposit', onchainId, 1000n * 10n ** 6n)
+    txs.depositB = (await send(d.escrow, w.bob, 'deposit', onchainId, 1000n * 10n ** 6n)).hash
     await until('B funded', async () => {
       const c = await commitment(ids.cb)
       return c.status === 'ACTIVE' && c.fundingStatus === 'FUNDED'
@@ -478,6 +486,86 @@ try {
     assert(result.violations.length === 0, result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`).join('; '))
     assert(consoleErrors.length === 0, `console errors: ${consoleErrors.join(' | ')}`)
   })
+
+  await step('guided demo: all six steps show this run’s recorded values (browser)', async () => {
+    // Independent evidence, read from the chain rather than from the page's own API.
+    const journeyC = (await call('alice', 'GET', `/commitments/${ids.cc}/journey`, undefined, 200)).body
+    const childNode = journeyC.root.commitments[0].executions.find((x) => x.status === 'CONFIRMED').reactions[0].commitments[0]
+    txs.childTrigger = childNode.transactions.find((t) => t.kind === 'TRIGGER_BY_PARENT' && t.status === 'CONFIRMED')?.txHash
+    assert(txs.childTrigger, 'no confirmed triggerByParent transaction recorded for C')
+    for (const [name, hash, to] of [
+      ['deposit', txs.depositB, escrowAddress],
+      ['release', txs.release, escrowAddress],
+      ['triggerByParent', txs.childTrigger, await d.registry.getAddress()],
+    ]) {
+      const receipt = await provider.getTransactionReceipt(hash)
+      assert(receipt?.status === 1 && receipt.to.toLowerCase() === to.toLowerCase(), `${name} ${hash} is not a successful transaction to ${to}`)
+    }
+
+    await page.goto(BASE_URL)
+    await page.getByRole('navigation', { name: /main|primary|sidebar/i }).first().getByRole('link', { name: 'Guided demo' }).click()
+    await page.getByRole('heading', { name: 'Guided demo: Chain of Consequences', level: 1 }).waitFor()
+    await page.getByTestId('demo-step-settle').waitFor()
+    await page.waitForLoadState('networkidle')
+    assert(new URL(page.url()).pathname === '/demo', `demo URL ${page.url()}`)
+    const expected = {
+      register: ['Library A', 'Project B', 'Project C', 'github.com/ps-demo/library-a', 'Depends on Library A (^1.4.0)', 'Depends on Project B (^1.0.0)', 'Exists on GitHub'],
+      commit: ['WHEN', 'IF', 'THEN', 'Breaking change in Library A', 'severity is High or higher', 'Project B pays 1,000 tUSD', '1 authorised maintainer approval', 'days after trigger', 'Port to the 2.0 client API — 600 tUSD', 'Remove the 1.x compatibility shims — 400 tUSD'],
+      escrow: ['1,000 tUSD', 'Local Hardhat · chain 31337', 'On-chain', txs.depositB, escrowAddress.toLowerCase(), token, 'Deposited = released + refunded + held'],
+      event: ['Library A 2.0.0', '1.9.0 → v2.0.0', 'GitHub-verified', 'Delivered automatically by a signed GitHub webhook', 'Verified', 'Affected downstream projects (2)', 'Project B direct, ^1.4.0', 'Project C transitive, depth 2', 'Not affected (1)', 'Project D'],
+      migrate: [`https://github.com/${OWNER}/project-b/pull/42`, 'Yes (GitHub reports the PR as closed and merged)', '1 of 1 required', w.erin.address.toLowerCase(), 'EIP-712 release signature recorded', 'for Library A'],
+      settle: ['600 tUSD for milestone 1', txs.release, 'Chain reaction', 'Migrate Project C once Project B ships Library A 2.0', 'Triggered', txs.childTrigger, '300 tUSD', w.dave.address.toLowerCase()],
+    }
+    for (const [key, values] of Object.entries(expected)) {
+      const section = page.getByTestId(`demo-step-${key}`)
+      assert((await section.getAttribute('data-state')) === 'recorded', `step ${key} is ${await section.getAttribute('data-state')}, not recorded`)
+      const text = (await section.innerText()).toLowerCase()
+      for (const v of values) assert(text.includes(v.toLowerCase()), `demo step ${key} lacks "${v}" in:\n${text}`)
+      await section.screenshot({ path: `${SHOTS}/demo-step-${Object.keys(expected).indexOf(key) + 1}-${key}.png` })
+    }
+    const main = page.getByRole('main')
+    const all = await main.innerText()
+    assert(!/Polygon Amoy/.test(all), 'the demo must not mention Polygon Amoy for a local run')
+    assert(all.includes('Read-only walkthrough'), 'read-only notice missing')
+    const actions = await main.getByRole('button').allInnerTexts()
+    assert(!actions.some((t) => /deposit|release|approve|sign|pay|fund|trigger/i.test(t)), `the demo offers actions: ${actions.join(', ')}`)
+    // The stepper is sticky: capture the full page from the top.
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await page.screenshot({ path: `${SHOTS}/demo.png`, fullPage: true })
+  })
+
+  await step('guided demo: keyboard navigation, phone layout and axe', async () => {
+    const stepLink = page.getByRole('navigation', { name: 'Demo steps' }).getByRole('link', { name: /Step 6: Money moves, chain reacts/ })
+    await stepLink.focus()
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(() => document.activeElement?.id === 'step-settle-title')
+    await page.keyboard.press('Shift+Tab')
+    await page.keyboard.press('Tab')
+    assert(await page.evaluate(() => document.activeElement?.closest('[data-testid="demo-step-settle"]') !== null || document.activeElement?.id === 'step-settle-title'), 'focus left step 6 after Tab')
+    const tags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa']
+    let result = await new AxeBuilder({ page }).withTags(tags).analyze()
+    assert(result.violations.length === 0, result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`).join('; '))
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(`${BASE_URL}/demo?commitment=${ids.cc}`)
+    await page.getByTestId('demo-step-settle').waitFor()
+    await page.waitForLoadState('networkidle')
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    assert(overflow <= 0, `the demo overflows a 390px screen by ${overflow}px`)
+    await page.screenshot({ path: `${SHOTS}/demo-mobile.png`, fullPage: true })
+    result = await new AxeBuilder({ page }).withTags(tags).analyze()
+    assert(result.violations.length === 0, result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`).join('; '))
+    await page.setViewportSize({ width: 1440, height: 1000 })
+    assert(consoleErrors.length === 0, `console errors: ${consoleErrors.join(' | ')}`)
+  })
+
+  if (process.env.KEEP_RUNNING === '1') {
+    // Playwright's own Ctrl+C handler would end the process before the cleanup below runs.
+    await browser.close()
+    browser = undefined
+    log(`\nThe recorded run stays up. Open ${BASE_URL}/demo?commitment=${ids.cc}`)
+    log(`Sign in with a browser wallet on chain 31337 (RPC ${chainUrl}) using a Hardhat development account. Ctrl+C stops everything.`)
+    await new Promise((resolve) => process.once('SIGINT', resolve))
+  }
 } catch (error) {
   if (!results.some((r) => !r.ok)) log(`✘ setup failed: ${error?.message ?? error}`)
   for (const c of children) if (c.name === 'backend') log(c.output().slice(-3000))

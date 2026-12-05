@@ -22,6 +22,7 @@ chain response is mocked.
 | 18 | After the parent release is final, a MIGRATION_COMPLETED reaction event triggers C, and the relayer sends `triggerByParent` | `chain-reaction.service.ts`, relayer | scenario e2e §18 |
 | 19 | The child's event, state change and transaction history are recorded | `/chain/commitments/:id/activity` | scenario e2e §19 |
 | 20–22 | `/commitments/:id/journey` shows the whole chain, with provenance and network labels | `journey` module, `JourneyPage.tsx` | scenario e2e "Journey view", browser scenario |
+| — | `/demo`: the same run as a read-only six-step guided walkthrough ([guided-demo.md](guided-demo.md)) | `features/demo/` | `DemoPage.test.tsx`, `demoModel.test.ts`, browser scenario "guided demo" |
 
 ## Negative paths covered
 
@@ -49,6 +50,9 @@ TEST_DATABASE_URL=postgresql://…/nexora_test npx vitest run --config ./vitest.
 
 # frontend/: the same scenario through the running stack, checked in Chromium
 E2E_DATABASE_URL=postgresql://…/postgres node e2e/scenario.mjs
+
+# the same, then keep the stack running to browse /demo (Ctrl+C stops it)
+KEEP_RUNNING=1 E2E_DATABASE_URL=postgresql://…/postgres node e2e/scenario.mjs
 ```
 
 ## What is not proven here

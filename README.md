@@ -203,6 +203,7 @@ keystore for private keys.
 - [Environment](docs/environment.md) — every variable, per package
 - [Design system](docs/design-system.md) — tokens, components, layout
 - [PS-BLK-01 scenario](docs/ps-blk-01-scenario.md) — Library A → Project B → Project C on a local chain: each step, each negative path, how to run it
+- [Guided demo](docs/guided-demo.md) — the read-only six-step walkthrough at `/demo`, where each value comes from, and how to reproduce it
 - [GitHub event adapter](docs/event-adapter.md) — signed webhooks, simulated events, version-aware impact
 - [Repository verification](docs/repository-verification.md) — exists / accessible / controlled, and the evidence for each
 - [Blockchain integration](docs/blockchain-integration.md) — contract events, approval signatures, listener, oracle/relayer, wallet flows

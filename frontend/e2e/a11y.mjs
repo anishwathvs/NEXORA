@@ -195,6 +195,8 @@ try {
     ['execution explorer', '/executions'],
     ['execution detail', `/executions/${data.execution.id}`],
     ['notifications', '/notifications'],
+    ['guided demo', '/demo'],
+    ['guided demo (a commitment not yet triggered)', `/demo?commitment=${data.commitment.id}`],
     ['not found', '/no-such-page'],
   ]
   for (const [name, path] of screens) await audit(name, { path })

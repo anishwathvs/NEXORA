@@ -29,6 +29,7 @@ export const router = createBrowserRouter([
             errorElement: <RouteError />,
             children: [
               { index: true, ...page(() => import('../features/dashboard/DashboardPage'), (m) => m.DashboardPage) },
+              { path: 'demo', ...page(() => import('../features/demo/DemoPage'), (m) => m.DemoPage) },
               { path: 'projects', ...page(() => import('../features/projects/ProjectsPage'), (m) => m.ProjectsPage) },
               { path: 'projects/:id', ...page(() => import('../features/projects/ProjectDetailPage'), (m) => m.ProjectDetailPage) },
               { path: 'graph', ...page(() => import('../features/graph/GraphPage'), (m) => m.default) },
