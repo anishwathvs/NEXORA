@@ -22,7 +22,8 @@
     "deploy:local": "hardhat run scripts/deploy.ts --network localhost",
     "deploy:amoy": "hardhat --build-profile production run scripts/deploy.ts --network amoy",
     "verify:local": "hardhat run scripts/verify-deployment.ts --network localhost",
-    "verify:amoy": "hardhat run scripts/verify-deployment.ts --network amoy"
+    "verify:amoy": "hardhat run scripts/verify-deployment.ts --network amoy",
+    "explorer-verify:amoy": "hardhat ignition verify --network amoy chain-80002"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-toolbox-mocha-ethers": "^4.0.0",

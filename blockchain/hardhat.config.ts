@@ -12,7 +12,8 @@ import { configVariable, defineConfig } from 'hardhat/config';
  * - `localhost`: a local `hardhat node` (chain id 31337).
  *
  * Deploy with `scripts/deploy.ts`, which checks the network and configuration
- * before anything is sent.
+ * before anything is sent. `npm run explorer-verify:amoy` then publishes the
+ * deployed contracts' source on PolygonScan.
  */
 export default defineConfig({
   plugins: [hardhatToolboxMochaEthersPlugin],
@@ -30,6 +31,15 @@ export default defineConfig({
           },
         },
       },
+    },
+  },
+  // Source-code verification on PolygonScan (Etherscan API v2: one key for
+  // every Etherscan-family explorer, Amoy included). The key is a
+  // configuration variable like the deployer key: read from the Hardhat
+  // keystore or the environment, only when `verify` actually runs.
+  verify: {
+    etherscan: {
+      apiKey: configVariable('ETHERSCAN_API_KEY'),
     },
   },
   networks: {

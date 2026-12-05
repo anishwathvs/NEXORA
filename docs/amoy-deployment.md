@@ -31,6 +31,7 @@ issues, commits or screenshots.
 | Amoy RPC URL | Reads and sends | The public `https://rpc-amoy.polygon.technology`, or an Alchemy/Infura Amoy URL. A URL containing an API key is a secret |
 | Three public GitHub repositories you control | Each project needs its own repository; release and PR evidence is checked against it | `demo-lib` (upstream, with **published** releases `v1.0.0` and `v2.0.0`), `demo-app` (downstream, with one PR), `demo-consumer` (depends on `demo-app`, for the chain reaction) |
 | `GITHUB_TOKEN` (optional) | Raises the GitHub API rate limit for verification | Fine-grained token with read-only access to public repositories |
+| Etherscan API key (optional) | Publishes the contracts' source on PolygonScan (§4) | A free key from etherscan.io; the v2 API uses one key for every Etherscan-family explorer, Amoy included. Treat it as a secret |
 
 ## 1. Pre-deployment audit (already done in code; re-run before deploying)
 
@@ -57,6 +58,12 @@ The audit settled the following, so you don't need to re-check them by hand:
 cd blockchain
 npx hardhat keystore set POLYGON_AMOY_RPC_URL
 npx hardhat keystore set AMOY_DEPLOYER_PRIVATE_KEY
+```
+
+For source verification on PolygonScan (optional, §4):
+
+```bash
+npx hardhat keystore set ETHERSCAN_API_KEY
 ```
 
 The keystore is encrypted with a password and is not in the repository. A
@@ -100,6 +107,20 @@ Also open each transaction hash on <https://amoy.polygonscan.com> and confirm
 it shows **Success**. Then commit `blockchain/deployments/amoy.json` and
 `blockchain/ignition/deployments/chain-80002/`. Both are public data with no
 secrets.
+
+Optionally, publish the source code so anyone can read the contracts on
+PolygonScan (needs `ETHERSCAN_API_KEY`, §2; sends no transaction and costs
+nothing):
+
+```bash
+npm run explorer-verify:amoy
+```
+
+It verifies every contract in the Ignition deployment `chain-80002` with the
+constructor arguments recorded in its journal. Each contract page on
+<https://amoy.polygonscan.com> should then show a green **Contract** tab with
+the source. This was wired up and checked against the local deployment
+(which has no explorer, so it stops there); it has not run against Amoy.
 
 ## 5. Connect the backend (`backend/.env`, git-ignored)
 
@@ -186,6 +207,7 @@ look like growth.
 | --- | --- | --- |
 | Amoy contract deployment | | Deployment tx hashes from `amoy.json` |
 | Registry and escrow binding | | `verify:amoy` output |
+| Source verified on PolygonScan (optional) | | `explorer-verify:amoy` output, contract pages |
 | MetaMask connection | | Network switch observed in the browser |
 | Token approval | | Approve tx hash |
 | Escrow deposit | | Deposit tx hash, listener-confirmed |
